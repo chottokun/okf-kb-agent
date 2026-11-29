@@ -1,6 +1,6 @@
 ---
 name: OKF Design Conventions
-description: Apply the settled OKF design conventions — controlled value domains, OKF v0.3 sources/generated/verified, freshness by verified events and deprecation, KB-internal evidence, two-tier tags and tag normalization, version grounding, cross-KB references, correct gate invocations, and skill file layout — when designing a KB, adding controlled values, or running validation gates.
+description: Apply the settled OKF design conventions — controlled value domains, OKF v0.3 sources/generated/verified, freshness by verified events and deprecation, KB-internal evidence, two-tier tags and tag normalization, version grounding, cross-KB references, Obsidian compatibility, correct gate invocations, and skill file layout — when designing a KB, adding controlled values, or running validation gates.
 trigger_conditions:
   - design conventions
   - 設計規約
@@ -145,6 +145,32 @@ snapshots).
   may silently pick up the wrong copy.
 - If a named exact path does not exist, report that fact and continue with
   the instructions at hand instead of hunting for the file elsewhere.
+
+## 10. Obsidian Compatibility (KBs opened as vaults)
+
+The KBs are opened as Obsidian vaults (owner's desktop, via Google Drive
+for Desktop). Obsidian Flavored Markdown (obsidianmd/obsidian-skills) is
+the reference standard for how KB notes behave inside the vault. Settled
+points (2026-11-29):
+
+- Tags: Obsidian's tag charset and hierarchy (letters, numbers, `_`, `-`,
+  `/` for nesting) match the normalization rules in section 4; no separate
+  Obsidian tag rule exists.
+- Properties: OKF frontmatter keys surface as Obsidian properties as-is.
+  Obsidian's own default properties (`aliases`, `cssclasses`) are
+  vault-side only and are never written into KB originals.
+- Links: KB originals keep standard Markdown links. Wikilinks are NOT
+  introduced into originals, even though Obsidian prefers them internally;
+  OKF stays engine-agnostic and PySimpleWiki reads standard links. The
+  vault absorbs the difference through its own settings.
+- Bases: each KB carries a `kb.base` working view (concepts table/cards;
+  patents table where a patents tree exists), and the OKF root carries an
+  `okf.base` spanning all KBs for a parent-folder vault. These are view
+  files, not KB content: `okf validate` and `okf export` ignore them
+  (verified 2026-11-29). In Bases formulas/filters, avoid `file.backlinks`
+  (slow in large vaults, does not refresh); reverse `file.links` instead.
+- Sync routes are not mixed: vault transport is Google Drive. Obsidian
+  Sync / Obsidian Headless (`ob`) is not used on these vaults.
 
 ## Verification
 
