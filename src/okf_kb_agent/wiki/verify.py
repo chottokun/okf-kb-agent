@@ -410,6 +410,192 @@ class _HtmlSnapshotParser(HTMLParser):
         return _clean_space(" ".join(self.text_parts))
 
 
+class _ArxivAbsParser(HTMLParser):
+    """Extract citation_* meta tags from an arXiv /abs/<id> HTML page."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.title: str | None = None
+        self.authors: list[str] = []
+        self.dates: list[str] = []
+        self.abstract: str | None = None
+        self.dois: list[str] = []
+        self.abs_url: str | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() != "meta":
+            return
+        attr_dict = {k.lower(): (v or "") for k, v in attrs}
+        name = (attr_dict.get("name") or attr_dict.get("property") or "").lower()
+        content = _clean_space(attr_dict.get("content", ""))
+        if not content:
+            return
+        if name == "citation_title" and self.title is None:
+            self.title = content
+        elif name == "citation_author":
+            self.authors.append(content)
+        elif name in ("citation_date", "citation_publication_date"):
+            self.dates.append(content)
+        elif name == "citation_abstract" and self.abstract is None:
+            self.abstract = content
+        elif name == "citation_doi":
+            self.dois.append(content)
+        elif name == "citation_abstract_html_url" and self.abs_url is None:
+            self.abs_url = content
+
+
+def _normalize_arxiv_author(raw: str) -> str:
+    """Normalize 'Last, First' from citation_author into 'First Last'."""
+    cleaned = _clean_space(raw)
+    if "," not in cleaned:
+        return cleaned
+    last, first = cleaned.split(",", 1)
+    last = _clean_space(last)
+    first = _clean_space(first)
+    if first and last:
+        return f"{first} {last}"
+    return cleaned
+
+
+def _normalize_date_str(raw: str) -> tuple[str | None, int | None]:
+    """Normalize YYYY/MM/DD or YYYY-MM-DD into (ISO date, year)."""
+    m_full = re.search(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})", raw)
+    if m_full:
+        y, m, d = int(m_full.group(1)), int(m_full.group(2)), int(m_full.group(3))
+        cand = f"{y:04d}-{m:02d}-{d:02d}"
+        try:
+            date.fromisoformat(cand)
+            return cand, y
+        except ValueError:
+            pass
+    m_year = re.search(r"(\d{4})", raw)
+    if m_year:
+        return None, int(m_year.group(1))
+    return None, None
+
+
+def _parse_arxiv_abs_html(
+    html_text: str, *, default_url: str | None = None
+) -> tuple[SourceMetadata, str | None, set[int], bool]:
+    """Parse arXiv /abs/<id> HTML into (metadata, issued_date, all_years, found).
+
+    Requires a non-empty ``citation_title`` meta tag; otherwise returns found=False
+    so bot-challenge or layout-changed 200 pages fall through instead of verifying.
+    """
+    parser = _ArxivAbsParser()
+    parser.feed(html_text)
+    parser.close()
+
+    if not parser.title:
+        return SourceMetadata(), None, set(), False
+
+    authors = [_normalize_arxiv_author(a) for a in parser.authors]
+    authors = [a for a in authors if a]
+
+    issued_date: str | None = None
+    year: int | None = None
+    all_years: set[int] = set()
+    for raw_date in parser.dates:
+        cand_date, cand_year = _normalize_date_str(raw_date)
+        if cand_year is not None:
+            all_years.add(cand_year)
+            if year is None:
+                year = cand_year
+        if cand_date is not None and issued_date is None:
+            issued_date = cand_date
+
+    published_doi: str | None = None
+    for raw_doi in parser.dois:
+        doi_clean = re.sub(r"^https?://doi\.org/", "", raw_doi, flags=re.IGNORECASE).strip()
+        if doi_clean and not doi_clean.lower().startswith("10.48550/arxiv."):
+            published_doi = doi_clean
+            break
+
+    meta = SourceMetadata(
+        title=parser.title,
+        authors=authors,
+        publisher="arXiv",
+        year=year,
+        url=parser.abs_url or default_url,
+        abstract_available=bool(parser.abstract),
+        abstract=parser.abstract,
+        abstract_source="arxiv-abs" if parser.abstract else None,
+        published_doi=published_doi,
+    )
+    return meta, issued_date, all_years, True
+
+
+def _parse_openalex_work(
+    payload: dict[str, Any], *, bare_id: str
+) -> tuple[SourceMetadata, str | None, set[int], bool]:
+    """Parse an OpenAlex work JSON object into (metadata, issued_date, all_years, found)."""
+    if not isinstance(payload, dict):
+        return SourceMetadata(), None, set(), False
+
+    raw_title = payload.get("title") or payload.get("display_name")
+    title = _clean_space(str(raw_title)) if raw_title else ""
+    if not title:
+        return SourceMetadata(), None, set(), False
+
+    authors: list[str] = []
+    authorships = payload.get("authorships")
+    if isinstance(authorships, list):
+        for auth in authorships:
+            if not isinstance(auth, dict):
+                continue
+            author_obj = auth.get("author")
+            if isinstance(author_obj, dict):
+                name = author_obj.get("display_name")
+                if name:
+                    cleaned_name = _clean_space(str(name))
+                    if cleaned_name:
+                        authors.append(cleaned_name)
+
+    issued_date: str | None = None
+    year: int | None = None
+    all_years: set[int] = set()
+    pub_date = payload.get("publication_date")
+    if isinstance(pub_date, str) and pub_date.strip():
+        cand_date, cand_year = _normalize_date_str(pub_date.strip())
+        if cand_date:
+            issued_date = cand_date
+        if cand_year is not None:
+            year = cand_year
+            all_years.add(cand_year)
+    if year is None:
+        pub_year = payload.get("publication_year")
+        if isinstance(pub_year, int):
+            year = pub_year
+            all_years.add(pub_year)
+
+    abstract = _reconstruct_openalex_abstract(payload.get("abstract_inverted_index"))
+
+    published_doi: str | None = None
+    raw_doi = payload.get("doi")
+    if not raw_doi and isinstance(payload.get("ids"), dict):
+        raw_doi = payload["ids"].get("doi")
+    if isinstance(raw_doi, str) and raw_doi.strip():
+        doi_clean = re.sub(
+            r"^https?://doi\.org/", "", raw_doi.strip(), flags=re.IGNORECASE
+        ).strip()
+        if doi_clean and not doi_clean.lower().startswith("10.48550/arxiv."):
+            published_doi = doi_clean
+
+    work_url = payload.get("id")
+    meta = SourceMetadata(
+        title=title,
+        authors=authors,
+        publisher="arXiv",
+        year=year,
+        url=str(work_url) if work_url else f"https://arxiv.org/abs/{bare_id}",
+        abstract_available=bool(abstract),
+        abstract=abstract,
+        abstract_source="openalex" if abstract else None,
+        published_doi=published_doi,
+    )
+    return meta, issued_date, all_years, True
+
+
 def _run_pdftotext(data: bytes) -> str | None:
     """Attempt extracting text via pdftotext CLI (poppler), returning cleaned text or None."""
     if not shutil.which("pdftotext"):
@@ -1406,90 +1592,229 @@ class SourceVerifier:
         today = date.today().isoformat()
         retrieved_at = today
 
-        cache_path = self.cache_dir / "arxiv" / f"{safe_id}.xml"
+        arxiv_dir = self.cache_dir / "arxiv"
+        cache_path = arxiv_dir / f"{safe_id}.xml"
+        abs_cache_path = arxiv_dir / f"{safe_id}.html"
+        oa_cache_path = arxiv_dir / f"{safe_id}.json"
+        meta_path = arxiv_dir / f"{safe_id}.meta.json"
+
         cached = False
         raw_path: str | None = None
         sha256_digest: str | None = None
         url = f"https://export.arxiv.org/api/query?id_list={urllib.parse.quote(bare_id)}"
+        via = "arxiv"
+        registration_agency = "arxiv"
+        fallback_warning: str | None = None
+        versionless_id = re.sub(r"v\d+$", "", bare_id)
 
-        if cache_path.exists() and not self.refresh:
-            cached = True
-            raw_path = str(cache_path)
-            data_bytes = cache_path.read_bytes()
-            sha256_digest = f"sha256:{hashlib.sha256(data_bytes).hexdigest()}"
-            xml_text = data_bytes.decode("utf-8", errors="replace")
-            meta, extracted_issued, all_years, found = self._parse_arxiv_atom(xml_text)
-            if not found:
-                checks = VerificationChecks(
-                    title_match=False if expect_title else None,
-                    author_match=False if expect_author else None,
-                    year_match=False if expect_year else None,
-                )
-                return VerificationResult(
-                    ok=False,
-                    status="not_found",
-                    input=target if isinstance(target, str) else target.raw_id,
-                    identifier=classified.identifier,
-                    identifier_type="arxiv",
-                    kind=classified.kind,
-                    registration_agency=None,
-                    via="arxiv",
-                    retrieved_at=retrieved_at,
-                    issued=issued or None,
-                    metadata=meta,
-                    checks=checks,
-                    evidence=EvidenceRecord(cached=True),
-                    okf_source=None,
-                )
-        else:
-            status, _, body = self._http_request(url, is_ledger=True, interval=3.0)
-            if status != 200:
-                raise SourceApiError(status, url, body.decode("utf-8", errors="replace"))
+        def _make_not_found(
+            meta_obj: SourceMetadata, *, is_cached: bool, via_val: str, warn_list: list[str]
+        ) -> VerificationResult:
+            checks_nf = VerificationChecks(
+                title_match=False if expect_title else None,
+                author_match=False if expect_author else None,
+                year_match=False if expect_year else None,
+            )
+            return VerificationResult(
+                ok=False,
+                status="not_found",
+                input=target if isinstance(target, str) else target.raw_id,
+                identifier=classified.identifier,
+                identifier_type="arxiv",
+                kind=classified.kind,
+                registration_agency=None,
+                via=via_val,
+                retrieved_at=retrieved_at,
+                issued=issued or None,
+                metadata=meta_obj,
+                checks=checks_nf,
+                evidence=EvidenceRecord(cached=is_cached),
+                warnings=warn_list,
+                okf_source=None,
+            )
 
-            xml_text = body.decode("utf-8", errors="replace")
-            meta, extracted_issued, all_years, found = self._parse_arxiv_atom(xml_text)
-            if not found:
-                checks = VerificationChecks(
-                    title_match=False if expect_title else None,
-                    author_match=False if expect_author else None,
-                    year_match=False if expect_year else None,
-                )
-                return VerificationResult(
-                    ok=False,
-                    status="not_found",
-                    input=target if isinstance(target, str) else target.raw_id,
-                    identifier=classified.identifier,
-                    identifier_type="arxiv",
-                    kind=classified.kind,
-                    registration_agency=None,
-                    via="arxiv",
-                    retrieved_at=retrieved_at,
-                    issued=issued or None,
-                    metadata=meta,
-                    checks=checks,
-                    evidence=EvidenceRecord(cached=False),
-                    okf_source=None,
-                )
+        def _read_sidecar() -> dict[str, Any]:
+            if not meta_path.is_file():
+                return {}
+            try:
+                data = json.loads(meta_path.read_text(encoding="utf-8"))
+                return data if isinstance(data, dict) else {}
+            except Exception:
+                return {}
 
-            _atomic_write(cache_path, xml_text)
-            raw_path = str(cache_path)
-            data_bytes = cache_path.read_bytes()
-            sha256_digest = f"sha256:{hashlib.sha256(data_bytes).hexdigest()}"
+        cache_hit = False
+        if not self.refresh:
+            if cache_path.exists():
+                cache_hit = True
+                cached = True
+                raw_path = str(cache_path)
+                data_bytes = cache_path.read_bytes()
+                sha256_digest = f"sha256:{hashlib.sha256(data_bytes).hexdigest()}"
+                xml_text = data_bytes.decode("utf-8", errors="replace")
+                meta, extracted_issued, all_years, found = self._parse_arxiv_atom(xml_text)
+                if not found:
+                    return _make_not_found(meta, is_cached=True, via_val="arxiv", warn_list=[])
+            elif abs_cache_path.exists():
+                sidecar = _read_sidecar()
+                abs_url = f"https://arxiv.org/abs/{urllib.parse.quote(bare_id, safe='/')}"
+                data_bytes = abs_cache_path.read_bytes()
+                html_text = data_bytes.decode("utf-8", errors="replace")
+                meta, extracted_issued, all_years, found = _parse_arxiv_abs_html(
+                    html_text, default_url=abs_url
+                )
+                if found:
+                    cache_hit = True
+                    cached = True
+                    raw_path = str(abs_cache_path)
+                    sha256_digest = f"sha256:{hashlib.sha256(data_bytes).hexdigest()}"
+                    via = "arxiv-abs"
+                    registration_agency = "arxiv"
+                    url = str(sidecar.get("url") or abs_url)
+                    fallback_warning = str(
+                        sidecar.get("fallback_warning")
+                        or "arXiv API unavailable (cached fallback); verified via fallback surface"
+                    )
+            elif oa_cache_path.exists():
+                sidecar = _read_sidecar()
+                arxiv_doi = f"10.48550/arXiv.{versionless_id}".lower()
+                oa_url = f"https://api.openalex.org/works/https://doi.org/{urllib.parse.quote(arxiv_doi, safe='')}"
+                data_bytes = oa_cache_path.read_bytes()
+                try:
+                    oa_payload = json.loads(data_bytes.decode("utf-8"))
+                except Exception:
+                    oa_payload = None
+                if isinstance(oa_payload, dict):
+                    meta, extracted_issued, all_years, found = _parse_openalex_work(
+                        oa_payload, bare_id=bare_id
+                    )
+                    if found:
+                        cache_hit = True
+                        cached = True
+                        raw_path = str(oa_cache_path)
+                        sha256_digest = f"sha256:{hashlib.sha256(data_bytes).hexdigest()}"
+                        via = "openalex"
+                        registration_agency = "openalex"
+                        url = str(sidecar.get("url") or oa_url)
+                        fallback_warning = str(
+                            sidecar.get("fallback_warning")
+                            or "arXiv API unavailable (cached fallback); verified via fallback surface"
+                        )
+
+        if not cache_hit:
+            try:
+                status, _, body = self._http_request(url, is_ledger=True, interval=3.0)
+                if status != 200:
+                    raise SourceApiError(status, url, body.decode("utf-8", errors="replace"))
+
+                xml_text = body.decode("utf-8", errors="replace")
+                meta, extracted_issued, all_years, found = self._parse_arxiv_atom(xml_text)
+                if not found:
+                    return _make_not_found(meta, is_cached=False, via_val="arxiv", warn_list=[])
+
+                _atomic_write(cache_path, xml_text)
+                raw_path = str(cache_path)
+                data_bytes = cache_path.read_bytes()
+                sha256_digest = f"sha256:{hashlib.sha256(data_bytes).hexdigest()}"
+                for stale in (abs_cache_path, oa_cache_path):
+                    if stale.exists():
+                        stale.unlink(missing_ok=True)
+            except SourceRateLimitError as rate_exc:
+                fallback_warning = (
+                    f"arXiv API unavailable ({rate_exc}); verified via fallback surface"
+                )
+                resolved_fallback = False
+
+                # Stage 1: arXiv abstract HTML page
+                abs_url = f"https://arxiv.org/abs/{urllib.parse.quote(bare_id, safe='/')}"
+                try:
+                    abs_status, _, abs_body = self._http_request(
+                        abs_url, is_ledger=False, interval=1.5
+                    )
+                    if abs_status == 404:
+                        return _make_not_found(
+                            SourceMetadata(),
+                            is_cached=False,
+                            via_val="arxiv-abs",
+                            warn_list=[fallback_warning],
+                        )
+                    if abs_status == 200:
+                        html_text = abs_body.decode("utf-8", errors="replace")
+                        meta, extracted_issued, all_years, found = _parse_arxiv_abs_html(
+                            html_text, default_url=abs_url
+                        )
+                        if found:
+                            _atomic_write(abs_cache_path, html_text)
+                            raw_path = str(abs_cache_path)
+                            data_bytes = abs_cache_path.read_bytes()
+                            sha256_digest = f"sha256:{hashlib.sha256(data_bytes).hexdigest()}"
+                            via = "arxiv-abs"
+                            registration_agency = "arxiv"
+                            url = abs_url
+                            resolved_fallback = True
+                            for stale in (cache_path, oa_cache_path):
+                                if stale.exists():
+                                    stale.unlink(missing_ok=True)
+                except (SourceRateLimitError, SourceApiError):
+                    pass
+
+                # Stage 2: OpenAlex by versionless arXiv DOI
+                if not resolved_fallback:
+                    arxiv_doi = f"10.48550/arXiv.{versionless_id}".lower()
+                    quoted_doi = urllib.parse.quote(arxiv_doi, safe="")
+                    oa_url = f"https://api.openalex.org/works/https://doi.org/{quoted_doi}"
+                    if self.mailto:
+                        oa_url_req = f"{oa_url}?mailto={urllib.parse.quote(self.mailto)}"
+                    else:
+                        oa_url_req = oa_url
+                    try:
+                        oa_status, _, oa_body = self._http_request(
+                            oa_url_req, is_ledger=False, interval=1.5
+                        )
+                        if oa_status == 200:
+                            oa_text = oa_body.decode("utf-8", errors="replace")
+                            try:
+                                oa_payload = json.loads(oa_text)
+                            except json.JSONDecodeError:
+                                oa_payload = None
+                            if isinstance(oa_payload, dict):
+                                meta, extracted_issued, all_years, found = _parse_openalex_work(
+                                    oa_payload, bare_id=bare_id
+                                )
+                                if found:
+                                    _atomic_write(oa_cache_path, oa_text)
+                                    raw_path = str(oa_cache_path)
+                                    data_bytes = oa_cache_path.read_bytes()
+                                    sha256_digest = (
+                                        f"sha256:{hashlib.sha256(data_bytes).hexdigest()}"
+                                    )
+                                    via = "openalex"
+                                    registration_agency = "openalex"
+                                    url = oa_url
+                                    resolved_fallback = True
+                                    for stale in (cache_path, abs_cache_path):
+                                        if stale.exists():
+                                            stale.unlink(missing_ok=True)
+                    except (SourceRateLimitError, SourceApiError):
+                        pass
+
+                if not resolved_fallback:
+                    raise rate_exc
 
         effective_issued = issued or extracted_issued
 
-        meta_payload = {
+        meta_payload: dict[str, Any] = {
             "identifier": f"arXiv:{bare_id}",
             "identifier_type": "arxiv",
             "kind": classified.kind,
             "url": url,
-            "via": "arxiv",
+            "via": via,
             "retrieved_at": retrieved_at,
             "sha256": sha256_digest,
             "title": meta.title,
             "issued": effective_issued,
         }
-        meta_path = cache_path.parent / f"{safe_id}.meta.json"
+        if fallback_warning:
+            meta_payload["fallback_warning"] = fallback_warning
         _atomic_write(
             meta_path,
             json.dumps(meta_payload, indent=2, ensure_ascii=False),
@@ -1504,6 +1829,12 @@ class SourceVerifier:
         )
 
         warnings: list[str] = []
+        if fallback_warning:
+            warnings.append(fallback_warning)
+        if via == "openalex" and versionless_id != bare_id:
+            warnings.append(
+                f"OpenAlex is version-agnostic; resolved versionless arXiv:{versionless_id} for requested {bare_id}"
+            )
         if meta.published_doi:
             warnings.append(
                 f"published DOI {meta.published_doi} exists; policy prefers Version of Record (paper:{meta.published_doi})"
@@ -1512,6 +1843,7 @@ class SourceVerifier:
         evidence = EvidenceRecord(
             cached=cached,
             raw_path=raw_path,
+            meta_path=str(meta_path),
             sha256=sha256_digest,
         )
 
@@ -1522,8 +1854,8 @@ class SourceVerifier:
             identifier=classified.identifier,
             identifier_type="arxiv",
             kind=classified.kind,
-            registration_agency="arxiv",
-            via="arxiv",
+            registration_agency=registration_agency,
+            via=via,
             retrieved_at=retrieved_at,
             issued=effective_issued,
             metadata=meta,

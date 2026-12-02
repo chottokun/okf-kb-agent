@@ -1716,5 +1716,387 @@ class TestVerifyFile(unittest.TestCase):
             self.assertEqual(as_d["okf_source_entry"], res.okf_source_entry)
 
 
+ARXIV_ABS_SAMPLE_HTML = """<!DOCTYPE html>
+<html>
+<head>
+  <meta name="citation_title" content="High Thermal Conductivity of AlN Sintered Ceramics">
+  <meta name="citation_author" content="Smith, Alice">
+  <meta name="citation_author" content="Jones, Bob">
+  <meta name="citation_date" content="2024/01/15">
+  <meta name="citation_abstract" content="We report sintered AlN ceramics achieving 220 W/mK at room temperature.">
+  <meta name="citation_doi" content="10.48550/arXiv.2401.12345">
+  <meta name="citation_abstract_html_url" content="https://arxiv.org/abs/2401.12345">
+</head>
+<body><h1>High Thermal Conductivity of AlN Sintered Ceramics</h1></body>
+</html>
+"""
+
+ARXIV_ABS_WITH_PUBLISHED_DOI_HTML = """<!DOCTYPE html>
+<html>
+<head>
+  <meta name="citation_title" content="Published AlN Study">
+  <meta name="citation_author" content="Tanaka, Ken">
+  <meta name="citation_date" content="2023/11/05">
+  <meta name="citation_abstract" content="Abstract text with 180 W/mK conductivity.">
+  <meta name="citation_doi" content="10.48550/arXiv.2401.99999">
+  <meta name="citation_doi" content="10.1103/PhysRevMaterials.3.014601">
+</head>
+<body></body>
+</html>
+"""
+
+ARXIV_BOT_WALL_HTML = """<!DOCTYPE html>
+<html>
+<head><title>Just a moment...</title></head>
+<body><p>Please verify you are human.</p></body>
+</html>
+"""
+
+
+def _make_openalex_work(
+    *,
+    title: str = "High Thermal Conductivity of AlN Sintered Ceramics",
+    authors: list[str] | None = None,
+    publication_date: str = "2024-01-15",
+    abstract: str = "We report sintered AlN ceramics achieving 220 W/mK at room temperature.",
+    doi: str = "https://doi.org/10.48550/arXiv.2401.12345",
+    work_id: str = "https://openalex.org/W4390000001",
+) -> str:
+    if authors is None:
+        authors = ["Alice Smith", "Bob Jones"]
+    inv_idx: dict[str, list[int]] = {}
+    for pos, word in enumerate(abstract.split()):
+        inv_idx.setdefault(word, []).append(pos)
+    payload = {
+        "id": work_id,
+        "doi": doi,
+        "title": title,
+        "publication_date": publication_date,
+        "publication_year": int(publication_date[:4]) if publication_date else None,
+        "authorships": [{"author": {"display_name": a}} for a in authors],
+        "abstract_inverted_index": inv_idx,
+    }
+    return json.dumps(payload)
+
+
+def _http_error(url: str, status: int, msg: str = "Error") -> Any:
+    import urllib.error
+
+    def _raiser() -> Any:
+        raise urllib.error.HTTPError(url, status, msg, {}, None)
+
+    return _raiser
+
+
+class TestArxivFallback(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.cache_dir = Path(self.temp_dir.name)
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def _make_verifier(self, transport: Any, **kwargs: Any) -> SourceVerifier:
+        params: dict[str, Any] = {
+            "cache_dir": self.cache_dir,
+            "transports": transport,
+            "sleeper": lambda s: None,
+            "sleep": 0.0,
+            "no_rate_state": True,
+        }
+        params.update(kwargs)
+        return SourceVerifier(**params)
+
+    def test_abs_fallback_on_403_and_429_checks_evidence_and_metadata(self) -> None:
+        for api_status in (403, 429):
+            with self.subTest(api_status=api_status):
+                sub_dir = self.cache_dir / f"s_{api_status}"
+                transport = FakeTransport([
+                    ("export.arxiv.org/api/query", _http_error("https://export.arxiv.org/api/query", api_status)),
+                    ("arxiv.org/abs/2401.12345", FakeResponse(ARXIV_ABS_SAMPLE_HTML)),
+                ])
+                verifier = self._make_verifier(transport, cache_dir=sub_dir)
+                res = verifier.verify(
+                    "arXiv:2401.12345",
+                    expect_title="AlN Sintered Ceramics",
+                    expect_author="Alice Smith",
+                    expect_year=2024,
+                    check_claim=["220 W/mK"],
+                )
+                self.assertTrue(res.ok)
+                self.assertEqual(res.status, "verified")
+                self.assertEqual(res.via, "arxiv-abs")
+                self.assertEqual(res.registration_agency, "arxiv")
+                self.assertEqual(res.issued, "2024-01-15")
+                self.assertEqual(res.metadata.authors, ["Alice Smith", "Bob Jones"])
+                self.assertTrue(res.checks.title_match)
+                self.assertTrue(res.checks.author_match)
+                self.assertTrue(res.checks.year_match)
+                self.assertEqual(res.checks.claim_matches, {"220 W/mK": True})
+                self.assertTrue(
+                    any(
+                        "arXiv API unavailable (" in w and "verified via fallback surface" in w
+                        for w in res.warnings
+                    )
+                )
+                # Ensure 10.48550/arXiv.* is not treated as published_doi
+                self.assertIsNone(res.metadata.published_doi)
+                # Evidence fields
+                html_path = sub_dir / "arxiv" / "2401.12345.html"
+                meta_path = sub_dir / "arxiv" / "2401.12345.meta.json"
+                self.assertTrue(html_path.is_file())
+                self.assertTrue(meta_path.is_file())
+                expected_sha = f"sha256:{hashlib.sha256(html_path.read_bytes()).hexdigest()}"
+                self.assertEqual(res.evidence.sha256, expected_sha)
+                self.assertEqual(res.evidence.raw_path, str(html_path))
+                self.assertEqual(res.evidence.meta_path, str(meta_path))
+                sidecar = json.loads(meta_path.read_text(encoding="utf-8"))
+                self.assertEqual(sidecar["via"], "arxiv-abs")
+                self.assertEqual(sidecar["url"], "https://arxiv.org/abs/2401.12345")
+                # format_okf_source passes with normalized ISO date
+                self.assertEqual(
+                    res.okf_source,
+                    f"preprint:arXiv:2401.12345 issued=2024-01-15 retrieved={res.retrieved_at} via=arxiv-abs",
+                )
+                parsed = parse_source_entry(res.okf_source or "")
+                self.assertEqual(parsed.attrs.get("via"), "arxiv-abs")
+                self.assertEqual(parsed.attrs.get("issued"), "2024-01-15")
+
+    def test_abs_author_last_first_multiple_and_published_doi_warning(self) -> None:
+        transport = FakeTransport([
+            ("export.arxiv.org/api/query", _http_error("https://export.arxiv.org/api/query", 403)),
+            ("arxiv.org/abs/2401.99999", FakeResponse(ARXIV_ABS_WITH_PUBLISHED_DOI_HTML)),
+        ])
+        verifier = self._make_verifier(transport)
+        res = verifier.verify(
+            "arXiv:2401.99999",
+            expect_author="Ken Tanaka",
+            expect_year=2023,
+            check_claim=["180 W/mK"],
+        )
+        self.assertTrue(res.ok)
+        self.assertEqual(res.via, "arxiv-abs")
+        self.assertEqual(res.issued, "2023-11-05")
+        self.assertEqual(res.metadata.published_doi, "10.1103/PhysRevMaterials.3.014601")
+        self.assertTrue(any("10.1103/PhysRevMaterials.3.014601" in w for w in res.warnings))
+        self.assertEqual(res.checks.claim_matches, {"180 W/mK": True})
+
+    def test_openalex_fallback_when_abs_fails_and_check_claim(self) -> None:
+        oa_json = _make_openalex_work(doi="https://doi.org/10.1103/PhysRevMaterials.3.014601")
+        transport = FakeTransport([
+            ("export.arxiv.org/api/query", _http_error("https://export.arxiv.org/api/query", 403)),
+            ("arxiv.org/abs/2401.12345", _http_error("https://arxiv.org/abs/2401.12345", 403)),
+            ("api.openalex.org/works/https://doi.org/10.48550%2Farxiv.2401.12345", FakeResponse(oa_json)),
+        ])
+        verifier = self._make_verifier(transport)
+        res = verifier.verify(
+            "arXiv:2401.12345",
+            expect_title="AlN Sintered Ceramics",
+            expect_author="Bob Jones",
+            expect_year=2024,
+            check_claim=["220 W/mK"],
+        )
+        self.assertTrue(res.ok)
+        self.assertEqual(res.via, "openalex")
+        self.assertEqual(res.registration_agency, "openalex")
+        self.assertEqual(res.checks.claim_matches, {"220 W/mK": True})
+        self.assertEqual(res.metadata.published_doi, "10.1103/PhysRevMaterials.3.014601")
+        self.assertTrue(any("10.1103/PhysRevMaterials.3.014601" in w for w in res.warnings))
+        self.assertTrue(
+            any("arXiv API unavailable (" in w and "verified via fallback surface" in w for w in res.warnings)
+        )
+        json_path = self.cache_dir / "arxiv" / "2401.12345.json"
+        meta_path = self.cache_dir / "arxiv" / "2401.12345.meta.json"
+        self.assertTrue(json_path.is_file())
+        self.assertTrue(meta_path.is_file())
+        self.assertEqual(res.evidence.meta_path, str(meta_path))
+        sidecar = json.loads(meta_path.read_text(encoding="utf-8"))
+        self.assertEqual(sidecar["via"], "openalex")
+        self.assertIn("api.openalex.org/works/", sidecar["url"])
+
+    def test_api_200_not_found_does_not_trigger_fallback(self) -> None:
+        transport = FakeTransport([
+            ("export.arxiv.org/api/query", FakeResponse(ARXIV_ERROR_XML)),
+        ])
+        verifier = self._make_verifier(transport)
+        res = verifier.verify("arXiv:0000.00000")
+        self.assertFalse(res.ok)
+        self.assertEqual(res.status, "not_found")
+        self.assertEqual(len(transport.requests), 1)
+
+    def test_abs_404_returns_not_found_without_openalex(self) -> None:
+        transport = FakeTransport([
+            ("export.arxiv.org/api/query", _http_error("https://export.arxiv.org/api/query", 403)),
+            ("arxiv.org/abs/2401.00000", _http_error("https://arxiv.org/abs/2401.00000", 404)),
+        ])
+        verifier = self._make_verifier(transport)
+        res = verifier.verify("arXiv:2401.00000")
+        self.assertFalse(res.ok)
+        self.assertEqual(res.status, "not_found")
+        self.assertEqual(res.via, "arxiv-abs")
+        self.assertEqual(len(transport.requests), 2)
+
+    def test_bot_wall_200_html_without_citation_title_falls_through_to_openalex(self) -> None:
+        oa_json = _make_openalex_work()
+        transport = FakeTransport([
+            ("export.arxiv.org/api/query", _http_error("https://export.arxiv.org/api/query", 403)),
+            ("arxiv.org/abs/2401.12345", FakeResponse(ARXIV_BOT_WALL_HTML)),
+            ("api.openalex.org/works/https://doi.org/10.48550%2Farxiv.2401.12345", FakeResponse(oa_json)),
+        ])
+        verifier = self._make_verifier(transport)
+        res = verifier.verify("arXiv:2401.12345")
+        self.assertTrue(res.ok)
+        self.assertEqual(res.via, "openalex")
+        self.assertFalse((self.cache_dir / "arxiv" / "2401.12345.html").exists())
+
+    def test_stage_fallthrough_matrix_reraises_original_rate_limit(self) -> None:
+        # abs 429/500/403 -> OpenAlex; OpenAlex 404/429/500 -> re-raises original arXiv SourceRateLimitError
+        for abs_status, oa_status in [(429, 404), (500, 429), (403, 502)]:
+            with self.subTest(abs_status=abs_status, oa_status=oa_status):
+                transport = FakeTransport([
+                    ("export.arxiv.org/api/query", _http_error("https://export.arxiv.org/api/query", 403)),
+                    ("arxiv.org/abs/2401.12345", _http_error("https://arxiv.org/abs/2401.12345", abs_status)),
+                    (
+                        "api.openalex.org/works/https://doi.org/10.48550%2Farxiv.2401.12345",
+                        _http_error("https://api.openalex.org/works/x", oa_status),
+                    ),
+                ])
+                verifier = self._make_verifier(transport, cache_dir=self.cache_dir / f"m_{abs_status}_{oa_status}")
+                with self.assertRaises(SourceRateLimitError) as ctx:
+                    verifier.verify("arXiv:2401.12345")
+                self.assertIn("export.arxiv.org", str(ctx.exception))
+
+    def test_versioned_and_old_style_ids_both_surfaces(self) -> None:
+        # Versioned ID on abs
+        t_abs_v = FakeTransport([
+            ("export.arxiv.org/api/query", _http_error("https://export.arxiv.org/api/query", 403)),
+            ("arxiv.org/abs/2405.16444v2", FakeResponse(ARXIV_ABS_SAMPLE_HTML)),
+        ])
+        res_abs_v = self._make_verifier(t_abs_v, cache_dir=self.cache_dir / "v_abs").verify("arXiv:2405.16444v2")
+        self.assertTrue(res_abs_v.ok)
+        self.assertEqual(res_abs_v.via, "arxiv-abs")
+
+        # Versioned ID on OpenAlex: strips v2 for DOI and adds version-agnostic warning
+        oa_json = _make_openalex_work(doi="https://doi.org/10.48550/arXiv.2405.16444")
+        t_oa_v = FakeTransport([
+            ("export.arxiv.org/api/query", _http_error("https://export.arxiv.org/api/query", 403)),
+            ("arxiv.org/abs/2405.16444v2", _http_error("https://arxiv.org/abs/2405.16444v2", 403)),
+            ("api.openalex.org/works/https://doi.org/10.48550%2Farxiv.2405.16444", FakeResponse(oa_json)),
+        ])
+        res_oa_v = self._make_verifier(t_oa_v, cache_dir=self.cache_dir / "v_oa").verify("arXiv:2405.16444v2")
+        self.assertTrue(res_oa_v.ok)
+        self.assertEqual(res_oa_v.via, "openalex")
+        self.assertTrue(any("version-agnostic" in w for w in res_oa_v.warnings))
+
+        # Old-style ID hep-th/9901001: abs keeps '/', OpenAlex quotes '/' with safe=""
+        t_old_abs = FakeTransport([
+            ("export.arxiv.org/api/query", _http_error("https://export.arxiv.org/api/query", 403)),
+            ("arxiv.org/abs/hep-th/9901001", FakeResponse(ARXIV_ABS_SAMPLE_HTML)),
+        ])
+        res_old_abs = self._make_verifier(t_old_abs, cache_dir=self.cache_dir / "old_abs").verify("arXiv:hep-th/9901001")
+        self.assertTrue(res_old_abs.ok)
+        self.assertEqual(res_old_abs.via, "arxiv-abs")
+
+        t_old_oa = FakeTransport([
+            ("export.arxiv.org/api/query", _http_error("https://export.arxiv.org/api/query", 403)),
+            ("arxiv.org/abs/hep-th/9901001", _http_error("https://arxiv.org/abs/hep-th/9901001", 403)),
+            ("api.openalex.org/works/https://doi.org/10.48550%2Farxiv.hep-th%2F9901001", FakeResponse(oa_json)),
+        ])
+        res_old_oa = self._make_verifier(t_old_oa, cache_dir=self.cache_dir / "old_oa").verify("arXiv:hep-th/9901001")
+        self.assertTrue(res_old_oa.ok)
+        self.assertEqual(res_old_oa.via, "openalex")
+
+    def test_cache_hit_offline_and_refresh_behavior(self) -> None:
+        # 1) Populate fallback cache via arxiv-abs
+        t1 = FakeTransport([
+            ("export.arxiv.org/api/query", _http_error("https://export.arxiv.org/api/query", 403)),
+            ("arxiv.org/abs/2401.12345", FakeResponse(ARXIV_ABS_SAMPLE_HTML)),
+        ])
+        res1 = self._make_verifier(t1).verify("arXiv:2401.12345")
+        self.assertTrue(res1.ok)
+        self.assertEqual(res1.via, "arxiv-abs")
+        self.assertFalse(res1.evidence.cached)
+
+        # 2) Second call: cache hit, 0 network calls, preserves via & warning
+        t2 = FakeTransport([])
+        res2 = self._make_verifier(t2).verify("arXiv:2401.12345")
+        self.assertTrue(res2.ok)
+        self.assertTrue(res2.evidence.cached)
+        self.assertEqual(res2.via, "arxiv-abs")
+        self.assertEqual(len(t2.requests), 0)
+        self.assertTrue(any("arXiv API unavailable (" in w for w in res2.warnings))
+
+        # 3) --offline: 0 network calls, preserves via & warning
+        t3 = FakeTransport([])
+        res3 = self._make_verifier(t3, offline=True).verify("arXiv:2401.12345")
+        self.assertTrue(res3.ok)
+        self.assertTrue(res3.evidence.cached)
+        self.assertEqual(res3.via, "arxiv-abs")
+        self.assertEqual(len(t3.requests), 0)
+
+        # 4) --refresh bypasses fallback cache and hits network
+        t4 = FakeTransport([
+            ("export.arxiv.org/api/query", FakeResponse(ARXIV_SAMPLE_XML)),
+        ])
+        res4 = self._make_verifier(t4, refresh=True).verify("arXiv:2401.12345")
+        self.assertTrue(res4.ok)
+        self.assertFalse(res4.evidence.cached)
+        self.assertEqual(res4.via, "arxiv")
+        self.assertEqual(len(t4.requests), 1)
+
+    def test_validate_evidence_passes_for_both_fallback_surfaces(self) -> None:
+        from okf_kb_agent.wiki.validate import validate_wiki
+
+        for surface in ("arxiv-abs", "openalex"):
+            with self.subTest(surface=surface):
+                ws = self.cache_dir / f"ws_{surface}"
+                ev_dir = ws / "evidence"
+                if surface == "arxiv-abs":
+                    transport = FakeTransport([
+                        ("export.arxiv.org/api/query", _http_error("https://export.arxiv.org/api/query", 403)),
+                        ("arxiv.org/abs/2401.12345", FakeResponse(ARXIV_ABS_SAMPLE_HTML)),
+                    ])
+                else:
+                    transport = FakeTransport([
+                        ("export.arxiv.org/api/query", _http_error("https://export.arxiv.org/api/query", 403)),
+                        ("arxiv.org/abs/2401.12345", _http_error("https://arxiv.org/abs/2401.12345", 403)),
+                        (
+                            "api.openalex.org/works/https://doi.org/10.48550%2Farxiv.2401.12345",
+                            FakeResponse(_make_openalex_work()),
+                        ),
+                    ])
+                verifier = self._make_verifier(transport, cache_dir=ev_dir)
+                res = verifier.verify("arXiv:2401.12345")
+                self.assertTrue(res.ok)
+                self.assertEqual(res.via, surface)
+
+                (ws / "concepts").mkdir(parents=True, exist_ok=True)
+                (ws / "index.md").write_text("# Index\n", encoding="utf-8")
+                (ws / "concepts" / "aln.md").write_text(
+                    "---\n"
+                    "type: Concept\n"
+                    "title: AlN\n"
+                    "basis: external\n"
+                    f"sources: ['{res.okf_source}']\n"
+                    f"verified_at: '{res.retrieved_at}'\n"
+                    "---\n\n# AlN\n",
+                    encoding="utf-8",
+                )
+                report = validate_wiki(
+                    ws,
+                    check_orphans=False,
+                    check_evidence=True,
+                    evidence_dir=ev_dir,
+                    strict_provenance=True,
+                )
+                self.assertTrue(report.ok, msg=f"errors={report.errors} warnings={report.warnings}")
+                self.assertEqual(report.errors, [])
+                self.assertFalse(any("[E1]" in w for w in report.warnings))
+                self.assertEqual(report.warnings, [])
+                self.assertIsNotNone(report.evidence)
+                self.assertEqual(report.evidence.referenced_count, 1)
+                self.assertEqual(report.evidence.missing_count, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
