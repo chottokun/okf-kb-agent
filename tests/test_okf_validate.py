@@ -1457,8 +1457,8 @@ class TestEvidenceValidation(unittest.TestCase):
             "type: Concept\n"
             "basis: external\n"
             "sources:\n"
-            "  - id: tools-md\n"
-            "    resource: ~/TOOLS.md#sec\n"
+            "  - id: ops-runbook\n"
+            "    resource: ops/runbook.md#sec\n"
             "    x-okfkb-kind: ops-record\n"
             "    x-okfkb-snapshot: missing_snap\n"
             'verified_at: "2026-11-26"\n',

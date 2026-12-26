@@ -138,7 +138,7 @@ class TestU9Stamping(unittest.TestCase):
         rep3 = stamp_verified(
             self.wiki,
             ["concepts/paged-attention.md"],
-            by="human:chottokun",
+            by="human:reviewer",
             at="2026-11-28",
         )
         self.assertEqual(rep3.changed, ["concepts/paged-attention.md"])
@@ -199,7 +199,7 @@ class TestU9Stamping(unittest.TestCase):
                 "stamp-verified",
                 str(self.wiki),
                 "--by",
-                "human:chottokun",
+                "human:reviewer",
                 "--at",
                 "2026-11-28",
                 "concepts/x.md",
@@ -214,7 +214,7 @@ class TestU11TrustTier(unittest.TestCase):
     def test_trust_tier_matrix(self) -> None:
         # 1. No generated + human event -> human-reviewed
         self.assertEqual(
-            trust_tier({"verified": [{"by": "human:chottokun", "at": "2026-11-14"}]}),
+            trust_tier({"verified": [{"by": "human:reviewer", "at": "2026-11-14"}]}),
             "human-reviewed",
         )
         # 2. No generated + machine event -> machine-confirmed
@@ -226,7 +226,7 @@ class TestU11TrustTier(unittest.TestCase):
         self.assertEqual(
             trust_tier({
                 "generated": {"by": "okf-glm-runner/1", "at": "2026-11-28"},
-                "verified": [{"by": "human:chottokun", "at": "2026-11-27"}],
+                "verified": [{"by": "human:reviewer", "at": "2026-11-27"}],
             }),
             "unverified",
         )
@@ -242,7 +242,7 @@ class TestU11TrustTier(unittest.TestCase):
         self.assertEqual(
             trust_tier({
                 "generated": {"by": "okf-glm-runner/1", "at": "2026-11-28T00:00:00Z"},
-                "verified": [{"by": "human:chottokun", "at": "2026-11-28"}],
+                "verified": [{"by": "human:reviewer", "at": "2026-11-28"}],
             }),
             "human-reviewed",
         )
@@ -250,7 +250,7 @@ class TestU11TrustTier(unittest.TestCase):
         self.assertEqual(
             trust_tier({
                 "generated": {"by": "okf-glm-runner/1", "at": "2026-11-28T12:00:00Z"},
-                "verified": [{"by": "human:chottokun", "at": "2026-11-28"}],
+                "verified": [{"by": "human:reviewer", "at": "2026-11-28"}],
             }),
             "unverified",
         )
@@ -260,7 +260,7 @@ class TestU11TrustTier(unittest.TestCase):
                 "generated": {"by": "okf-glm-runner/1", "at": "2026-11-28"},
                 "verified": [
                     {"by": "shana/1", "at": "2026-11-28"},
-                    {"by": "human:chottokun", "at": "2026-11-28"},
+                    {"by": "human:reviewer", "at": "2026-11-28"},
                     {"by": "process:okf-morning-audit", "at": "2026-11-28"},
                 ],
             }),
@@ -271,7 +271,7 @@ class TestU11TrustTier(unittest.TestCase):
             trust_tier({
                 "generated": {"by": "okf-glm-runner/1", "at": "2026-11-28"},
                 "verified": [
-                    {"by": "human:chottokun", "at": "2026-11-20"},
+                    {"by": "human:reviewer", "at": "2026-11-20"},
                     {"by": "process:okf-morning-audit", "at": "2026-11-28"},
                 ],
             }),
@@ -301,7 +301,7 @@ class TestU11TrustTier(unittest.TestCase):
                     "  by: okf-glm-runner/1\n"
                     "  at: 2026-11-28\n"
                     "verified:\n"
-                    "  - by: human:chottokun\n"
+                    "  - by: human:reviewer\n"
                     "    at: 2026-11-28\n"
                     "---\n"
                     "# Alpha Material\n\nThermal conductivity 500 W/mK.\n"
@@ -327,7 +327,7 @@ class TestU11TrustTier(unittest.TestCase):
                 rel="concepts/alpha.md",
                 meta={
                     "generated": {"by": "okf-glm-runner/1", "at": "2026-11-28"},
-                    "verified": [{"by": "human:chottokun", "at": "2026-11-28"}],
+                    "verified": [{"by": "human:reviewer", "at": "2026-11-28"}],
                 },
             )
             self.assertEqual(c.as_dict()["trust_tier"], "human-reviewed")

@@ -83,13 +83,13 @@ class ConvertSourceUnitTests(unittest.TestCase):
         self.assertTrue(verify_entry_lossless(raw1, e1))
 
     def test_ops_record_and_local_file(self):
-        ops_raw = "ops-record:~/TOOLS.md#Antigravity-CLI snapshot=tools-md-antigravity-cli"
+        ops_raw = "ops-record:ops/runbook.md#cli-setup snapshot=ops-runbook-cli-setup"
         ops_entry, is_raw = convert_source_string(ops_raw)
         self.assertFalse(is_raw)
-        self.assertEqual(ops_entry["id"], "tools-md-antigravity-cli")
-        self.assertEqual(ops_entry["resource"], "~/TOOLS.md#Antigravity-CLI")
+        self.assertEqual(ops_entry["id"], "ops-runbook-cli-setup")
+        self.assertEqual(ops_entry["resource"], "ops/runbook.md#cli-setup")
         self.assertEqual(ops_entry["x-okfkb-kind"], "ops-record")
-        self.assertEqual(ops_entry["x-okfkb-snapshot"], "tools-md-antigravity-cli")
+        self.assertEqual(ops_entry["x-okfkb-snapshot"], "ops-runbook-cli-setup")
         self.assertTrue(verify_entry_lossless(ops_raw, ops_entry))
 
         local_raw = (
@@ -319,7 +319,7 @@ class ConvertWikiIntegrationTests(unittest.TestCase):
             "    resource: https://arxiv.org/abs/2406.06484\n"
             "    x-okfkb-kind: preprint\n"
             "verified:\n"
-            "  - by: human:chottokun\n"
+            "  - by: human:reviewer\n"
             '    at: "2026-11-27"\n'
             'verified_at: "2026-11-26"\n'
             "---\n"
@@ -329,7 +329,7 @@ class ConvertWikiIntegrationTests(unittest.TestCase):
         vmap_path.write_text(
             json.dumps({
                 "concepts/existing.md": [
-                    {"by": "process:okf-morning-audit", "at": "2026-11-26"},
+                    {"by": "process:audit-job", "at": "2026-11-26"},
                 ]
             }),
             encoding="utf-8",
@@ -342,8 +342,8 @@ class ConvertWikiIntegrationTests(unittest.TestCase):
         self.assertEqual(
             meta["verified"],
             [
-                {"by": "human:chottokun", "at": "2026-11-27"},
-                {"by": "process:okf-morning-audit", "at": "2026-11-26"},
+                {"by": "human:reviewer", "at": "2026-11-27"},
+                {"by": "process:audit-job", "at": "2026-11-26"},
             ],
         )
         self.assertNotIn("verified_at", meta)

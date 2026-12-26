@@ -181,7 +181,7 @@ class FrontmatterTests(unittest.TestCase):
             "verified:\n"
             "  - by: process:okf-morning-audit\n"
             '    at: "2026-11-28"\n'
-            '  - {by: "human:chottokun", at: "2026-11-28T09:00:00Z"}\n'
+            '  - {by: "human:reviewer", at: "2026-11-28T09:00:00Z"}\n'
             "---\n"
         )
         self.assertEqual(
@@ -204,7 +204,7 @@ class FrontmatterTests(unittest.TestCase):
             meta["verified"],
             [
                 {"by": "process:okf-morning-audit", "at": "2026-11-28"},
-                {"by": "human:chottokun", "at": "2026-11-28T09:00:00Z"},
+                {"by": "human:reviewer", "at": "2026-11-28T09:00:00Z"},
             ],
         )
 
@@ -766,7 +766,7 @@ class ConceptTests(unittest.TestCase):
             "generated": {"by": "okf-glm-runner/1", "at": "2026-11-28T00:00:00Z"},
             "verified": [
                 {"by": "process:okf-morning-audit", "at": "2026-11-28"},
-                {"by": "human:chottokun", "at": "2026-11-28T09:00:00Z"},
+                {"by": "human:reviewer", "at": "2026-11-28T09:00:00Z"},
             ],
         }
         target = self.root / "trust.md"
@@ -781,7 +781,7 @@ class ConceptTests(unittest.TestCase):
             loaded.verified,
             [
                 ProvenanceEvent(by="process:okf-morning-audit", at="2026-11-28"),
-                ProvenanceEvent(by="human:chottokun", at="2026-11-28T09:00:00Z"),
+                ProvenanceEvent(by="human:reviewer", at="2026-11-28T09:00:00Z"),
             ],
         )
         d = loaded.as_dict()
@@ -794,14 +794,14 @@ class ConceptTests(unittest.TestCase):
             "bare.md",
             node(
                 "type: Concept\n"
-                "verified: {by: human:chottokun, at: \"2026-11-28\"}\n",
+                "verified: {by: human:reviewer, at: \"2026-11-28\"}\n",
                 "# Bare\n",
             ),
         )
         loaded = load_concept(self.root / "bare.md", self.root)
         self.assertEqual(
             loaded.verified,
-            [ProvenanceEvent(by="human:chottokun", at="2026-11-28")],
+            [ProvenanceEvent(by="human:reviewer", at="2026-11-28")],
         )
         self.assertEqual(validate_meta(loaded.meta), [])
 

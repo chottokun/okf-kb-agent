@@ -375,8 +375,8 @@ class IngestTests(unittest.TestCase):
         ingest_publication(failing_client, "EP9999999B1", self.root, now=NOW)
         node_path = self.root / "patents/EP9999999B1.md"
         meta, body = self.read("patents/EP9999999B1.md")
-        meta["generated"] = {"by": "okf-glm-runner/1", "at": "2026-10-29T12:00:00Z"}
-        meta["verified"] = [{"by": "human:chottokun", "at": "2026-10-30"}]
+        meta["generated"] = {"by": "example-builder/1", "at": "2026-10-29T12:00:00Z"}
+        meta["verified"] = [{"by": "human:reviewer", "at": "2026-10-30"}]
         node_path.write_text(dump_document(meta, body), encoding="utf-8")
         unchanged_bytes = node_path.read_bytes()
 
@@ -390,11 +390,11 @@ class IngestTests(unittest.TestCase):
         self.assertIn("A composition comprising an amorphous phase.", body_after)
         self.assertEqual(
             meta_after["generated"],
-            {"by": "okf-glm-runner/1", "at": LATER},
+            {"by": "example-builder/1", "at": LATER},
         )
         self.assertEqual(
             meta_after["verified"],
-            [{"by": "human:chottokun", "at": "2026-10-30"}],
+            [{"by": "human:reviewer", "at": "2026-10-30"}],
         )
         self.assertEqual(meta_after["x-okfkb-verified-at"], "2026-11-11")
 
