@@ -1527,5 +1527,70 @@ class TestEvidenceValidation(unittest.TestCase):
         self.assertTrue(any("bad_fmt.md" in w and "[P3]" in w for w in report.warnings))
 
 
+class StrictYamlAndIndexLinkTests(unittest.TestCase):
+    """Regressions from the knowledge-compiler vault-lint trial
+    (2026-12-26): unquoted ``[US]`` in flow lists passed our lenient
+    parser but is invalid YAML, and links inside generated index
+    files were never checked."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def test_unquoted_bracket_in_flow_list_is_an_error(self):
+        write(self.root, "index.md", "# Index\n")
+        write(self.root, "a.md", node(
+            "type: Patent\n"
+            "applicants: [ACME INC [US], Acme Inc.]\n"))
+        report = validate_wiki(self.root)
+        self.assertFalse(report.ok)
+        self.assertTrue(any("a.md" in e for e in report.errors))
+
+    def test_quoted_bracket_in_flow_list_is_valid(self):
+        write(self.root, "index.md", "# Index\n")
+        write(self.root, "a.md", node(
+            "type: Patent\n"
+            'applicants: ["ACME INC [US]", Acme Inc.]\n',
+            "# A\n\n[b](b.md)\n"))
+        write(self.root, "b.md", node("type: Note\n", "# B\n\n[a](a.md)\n"))
+        report = validate_wiki(self.root)
+        self.assertTrue(report.ok, report.errors)
+
+    def test_mismatched_and_unclosed_flow_brackets_are_errors(self):
+        from okf_kb_agent.wiki.frontmatter import (
+            FrontmatterError, parse_frontmatter)
+        for bad in ("tags: [a, b]]\n", "tags: [a, [b]\n",
+                    "tags: [{a: b]\n"):
+            with self.assertRaises(FrontmatterError, msg=bad):
+                parse_frontmatter(f"---\ntype: Note\n{bad}---\n# A\n")
+
+    def test_dump_quotes_flow_indicators_for_round_trip(self):
+        from okf_kb_agent.wiki.frontmatter import (
+            dump_document, parse_frontmatter)
+        meta = {"type": "Patent", "applicants": ["ACME INC [US]", "Acme, Inc."]}
+        parsed, _ = parse_frontmatter(dump_document(meta, "# A\n"))
+        self.assertEqual(parsed["applicants"], meta["applicants"])
+
+    def test_broken_link_in_generated_index_is_an_error(self):
+        write(self.root, "index.md", "# Index\n\n[a](concepts/a.md)\n")
+        write(self.root, "concepts/index-2.md",
+              "# Index 2\n\n[x](missing.md)\n")
+        write(self.root, "concepts/a.md",
+              node("type: Note\n", "# A\n"))
+        report = validate_wiki(self.root, check_orphans=False)
+        self.assertFalse(report.ok)
+        self.assertTrue(any("index-2.md" in e and "missing.md" in e
+                            for e in report.errors))
+
+    def test_concept_link_to_index_file_is_valid(self):
+        write(self.root, "index.md", "# Index\n")
+        write(self.root, "concepts/index.md", "# Concepts\n")
+        write(self.root, "concepts/a.md", node(
+            "type: Note\n", "# A\n\n[all](index.md)\n"))
+        report = validate_wiki(self.root, check_orphans=False)
+        self.assertTrue(report.ok, report.errors)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1075,9 +1075,20 @@ def validate_wiki(
         report.errors.append(f"wiki root does not exist: {root}")
         return report
 
+    special_links: dict[str, list[Any]] = {}
     for path in sorted(root.rglob("*.md")):
         rel = path.relative_to(root).as_posix()
         if is_special(rel):
+            # Index/special files are not concepts, but their links
+            # must still resolve (a stale index entry is a broken
+            # link even though the index itself is generated).
+            text = path.read_text(encoding="utf-8")
+            if text.lstrip("\ufeff").startswith("---"):
+                try:
+                    _, text = parse_frontmatter(text)
+                except FrontmatterError:
+                    pass
+            special_links[rel] = extract_links(text, rel)
             continue
         raw_text = path.read_text(encoding="utf-8")
         try:
@@ -1111,10 +1122,27 @@ def validate_wiki(
             if link.resolved == rel:
                 continue
             if link.resolved not in parsed:
+                if (root / link.resolved).is_file():
+                    # Link to a special/index file: valid target,
+                    # but not a concept-graph edge.
+                    outbound[rel] += 1
+                    continue
                 report.errors.append(f"{rel}: broken link: {link.target}")
                 continue
             outbound[rel] += 1
             inbound[link.resolved] += 1
+
+    for rel in sorted(special_links):
+        for link in special_links[rel]:
+            if link.external:
+                continue
+            if link.resolved is None:
+                report.errors.append(
+                    f"{rel}: link escapes the wiki root: {link.target}"
+                )
+                continue
+            if not (root / link.resolved).is_file():
+                report.errors.append(f"{rel}: broken link: {link.target}")
 
     if check_orphans:
         for rel in sorted(parsed):

@@ -206,15 +206,30 @@ def _parse_block_list(
     return items, idx
 
 
-def _parse_value(value: str) -> Any:
+def _parse_value(value: str, flow: bool = False) -> Any:
     value = _strip_comment(value).strip()
-    if value.startswith("[") and value.endswith("]"):
+    if value.startswith("["):
+        if not value.endswith("]"):
+            raise FrontmatterError(f"unclosed flow sequence: {value!r}")
         inner = value[1:-1].strip()
         if not inner:
             return []
-        return [_parse_value(part.strip()) for part in _split_inline(inner)]
-    if value.startswith("{") and value.endswith("}"):
+        return [
+            _parse_value(part.strip(), flow=True)
+            for part in _split_inline(inner)
+        ]
+    if value.startswith("{"):
+        if not value.endswith("}"):
+            raise FrontmatterError(f"unclosed flow mapping: {value!r}")
         return _parse_flow_mapping(value[1:-1].strip())
+    if flow and value[:1] not in ('"', "'") and any(
+            char in value for char in "[]{},"):
+        # YAML plain scalars in flow context cannot contain flow
+        # indicators; e.g. ``[ACME INC [US]]`` is invalid and the
+        # item must be quoted: ``["ACME INC [US]"]``.
+        raise FrontmatterError(
+            f"unquoted flow indicator in plain scalar: {value!r} "
+            "(quote the value)")
     return _parse_scalar(value)
 
 
@@ -236,7 +251,7 @@ def _parse_flow_mapping(inner: str) -> dict[str, Any]:
             raise FrontmatterError(f"invalid frontmatter key: {key!r}")
         if key in result:
             raise FrontmatterError(f"duplicate frontmatter key: {key}")
-        result[key] = _parse_value(raw_val) if raw_val else None
+        result[key] = _parse_value(raw_val, flow=True) if raw_val else None
     return result
 
 
@@ -290,6 +305,7 @@ def _split_inline(inner: str) -> list[str]:
     quote: str | None = None
     escaped = False
     depth = 0
+    stack: list[str] = []
     for char in inner:
         if escaped:
             current.append(char)
@@ -310,13 +326,23 @@ def _split_inline(inner: str) -> list[str]:
             continue
         if char in ("[", "{"):
             depth += 1
-        elif char in ("]", "}") and depth > 0:
+            stack.append(char)
+        elif char in ("]", "}"):
+            if not stack or stack[-1] != ("[" if char == "]" else "{"):
+                raise FrontmatterError(
+                    f"mismatched closing bracket {char!r} in flow value: "
+                    f"{inner!r}")
+            stack.pop()
             depth -= 1
         elif char == "," and depth == 0:
             parts.append("".join(current))
             current = []
             continue
         current.append(char)
+    if quote:
+        raise FrontmatterError(f"unclosed quote in flow value: {inner!r}")
+    if stack:
+        raise FrontmatterError(f"unclosed flow collection: {inner!r}")
     parts.append("".join(current))
     return parts
 
@@ -435,6 +461,7 @@ def _format_scalar(value: str) -> str:
         "\n" in value or "\r" in value or "\t" in value
         or value != value.strip()
         or "#" in value or ": " in value or value.endswith(":")
+        or any(char in value for char in "[]{},")
         or value.casefold() in {"yes", "no", "on", "off", "y", "n"}
         or bool(re.match(r"^\d{4}-\d{2}-\d{2}([T ].*)?$", value))
         or value.startswith(("[", "]", "{", "}", "- ", "? ", "! ", "& ",
