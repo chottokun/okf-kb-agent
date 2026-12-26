@@ -148,7 +148,7 @@ Follow these 5 steps when creating or updating notes:
 2. **Choose type and basis**: Determine `type` (e.g. `Concept`) and epistemic `basis` (`external`, `mixed`, `model`, or `ops-record`). Notes with `basis: ops-record` cite internal record snapshots as entry mappings (`id`, `resource`, `x-okfkb-kind: ops-record`, `x-okfkb-snapshot: <key>`). User-supplied local materials ingested via `okf verify-source --file` use entry mappings (`id`, `resource`, `x-okfkb-kind: local-file`, `x-okfkb-retrieved: YYYY-MM-DD`, `x-okfkb-via: local-file`, `x-okfkb-snapshot: <key>`). Record `generated: {by, at}` in frontmatter when building notes.
 3. **Select skeleton**: Include 4 major H2 scopes (`Taxonomy`, `Workflow / Implementation`, `Synergistic Combinations`, `Gotchas / Anti-Pitfalls`).
 4. **Isolate unverified metrics and back claims**: Place unverified unit metrics inside `> [!NOTE] 一般知識（未検証）` (or `General Knowledge (Unverified)`). For mixed tables, mark column headers with `（一般知識・未検証）` or `(Unverified)`. Back claims with links under `**代表公報（実データ）:**` (or `Representative Patents (Verified):`) and declare `sources`. Controlled H3 `### 出典に基づく整理` (`Based on Sources`) is transparent. Verify external papers/web sources/local files with `okf verify-source` (see `.agents/skills/source-verify/SKILL.md`).
-5. **Verify immediately**: Run `okf validate <wiki>`, `okf index <wiki>`, and `okf links <wiki>` to confirm zero `[P1]`–`[P9]` warnings and check for `zero_inbound` or unreachable concepts. For multi-concept batches, orchestrate staging, closing gates, and delegation via `.agents/skills/kb-batch-discipline/SKILL.md`.
+5. **Verify immediately**: Run `okf validate <wiki>`, `okf index <wiki>`, and `okf links <wiki>` to confirm zero `[P1]`–`[P9]` warnings and check for `zero_inbound` or unreachable concepts. For multi-concept batches, orchestrate staging, closing gates, and delegation via `.agents/skills/kb-batch-discipline/SKILL.md`. Skeleton below is an illustrative synthetic example only.
 
 <!-- okf-concept-skeleton:start -->
 ```markdown
@@ -245,3 +245,5 @@ uv run okf evolve <wiki> \
 - `stale index`: run `okf index`; never patch index files manually.
 - `seed not found`: use `okf search` to resolve a path, then retry.
 - `ambiguous or unsupported syntax`: convert `[[...]]` to a relative link.
+
+> **Writing convention**: Keep public-repo docs and skills environment-neutral — no local/home paths, specific KB names, hostnames, personal names, or required operational topologies. Label concrete setups as examples; site-specific details belong in the harness layer or operations records.

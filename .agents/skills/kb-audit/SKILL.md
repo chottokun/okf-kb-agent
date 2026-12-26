@@ -87,3 +87,5 @@ trigger_conditions:
 - DOI / arXiv / Web 出典検証・スナップショット取得 → `.agents/skills/source-verify/SKILL.md`
 - 値域・鮮度・証拠配置・タグ階層・ゲート呼び出し規約 → `.agents/skills/okf-design-conventions/SKILL.md`
 - 候補選定・バッチ運営・報告・Reflection → `.agents/skills/kb-batch-discipline/SKILL.md`
+
+> **記述規約**: 本スキルは環境に依存しない。特定のローカルパス・KB名・ホスト名・個人名・運用形態を必須化せず、具体構成は例示としてのみ記す（現場固有の運用はハーネス層／運用記録へ）。

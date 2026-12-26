@@ -120,6 +120,7 @@ uv run okf stats <wiki> --json
 - Do not put credentials in Markdown, logs, skill files, or tool arguments.
 - Do not bypass the EPO fair-use gate with ad-hoc HTTP calls.
 - Do not hand-edit generated `index.md` files.
+- Keep docs/skills environment-neutral (no local paths, specific KB names, hostnames, personal names, or required operational topologies; label concrete setups as examples and keep site-specific details in the harness layer or operations records).
 
 ## Failure handling
 

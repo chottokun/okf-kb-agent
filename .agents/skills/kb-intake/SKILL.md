@@ -77,3 +77,5 @@ KB 自身の状態から欠けの事実を列挙する。
 - 監査と昇格ゲート → `.agents/skills/kb-audit/SKILL.md`
 - ノート構造・検索・リンク診断の使い方 → `.agents/skills/okf-wiki/SKILL.md`
 - 出典の検証と取得 → `.agents/skills/source-verify/SKILL.md`
+
+> **記述規約**: 本スキルは環境に依存しない。特定のローカルパス・KB名・ホスト名・個人名・運用形態を必須化せず、具体構成は例示としてのみ記す（現場固有の運用はハーネス層／運用記録へ）。

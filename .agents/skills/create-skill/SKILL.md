@@ -39,7 +39,7 @@ trigger_conditions:
    - ordered workflow
    - exact commands or tool names
    - verification and failure handling
-6. Do not embed credentials, tokens, personal data, or secrets.
+6. Do not embed credentials, tokens, personal data, secrets, local paths, specific KB names, hostnames, or operational-form requirements; label any concrete setup as an example (site-specific details belong in the harness layer or operations records).
 7. Run:
 
 ```bash

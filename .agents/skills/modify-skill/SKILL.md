@@ -24,7 +24,7 @@ verified failure path.
    - trigger too broad or too narrow
 3. Preserve the skill's scope unless the task explicitly changes it.
 4. Update `trigger_conditions` only with terms that reliably indicate this task.
-5. Do not add secrets or environment-specific absolute paths unless unavoidable.
+5. Do not add secrets, local paths, specific KB names, hostnames, personal names, or operational-form requirements; label any concrete setup as an example (site-specific details belong in the harness layer or operations records).
 6. Run:
 
 ```bash

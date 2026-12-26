@@ -71,3 +71,5 @@ uv run okf neighbors <wiki> <anchor> --hops 2 --direction both --top-n 20 --json
 
 - 全体運用・他コマンド・スコアリング詳細 → `.agents/skills/okf-wiki/SKILL.md`
 - 見つかった欠け（辞書・リンク・未収録概念）の提案化 → `.agents/skills/kb-intake/SKILL.md`
+
+> **記述規約**: 本スキルは環境に依存しない。特定のローカルパス・KB名・ホスト名・個人名・運用形態を必須化せず、具体構成は例示としてのみ記す（現場固有の運用はハーネス層／運用記録へ）。

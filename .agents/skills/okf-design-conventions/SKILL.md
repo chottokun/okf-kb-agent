@@ -101,7 +101,7 @@ snapshots).
   arXiv version is noted in the history memo; repositories → name the
   release/commit whenever a claim depends on it; web sources →
   `x-okfkb-retrieved` date is mandatory (P6).
-- Living canonical documents (e.g. operational records such as TOOLS.md) are
+- Living canonical documents (e.g. an operational runbook) are
   the current procedure; the snapshot in `evidence/` is the record of what was
   grounded at copy time. Drift between them is recorded, not hidden.
 
@@ -157,3 +157,5 @@ uv run okf skills . --check --json
 ```
 
 (expect `"ok": true`.)
+
+> **Writing convention**: Keep public-repo docs and skills environment-neutral — no local/home paths, specific KB names, hostnames, personal names, or required operational topologies. Label concrete setups as examples; site-specific details belong in the harness layer or operations records.
