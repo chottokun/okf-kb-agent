@@ -12,6 +12,16 @@ semantic versioning.
   are excluded unless a KB lists its own broad domain tags under
   `exclude_tags` in `<wiki>/synonyms.json` (preserved by `sync-synonyms`,
   or set with the repeatable `--exclude-tag` option).
+- Skills and docs no longer assume a specific storage layout, sync
+  mechanism, scheduler, agent product, or knowledge-base name; such setups
+  are documented as reference-architecture examples, and the harness layer
+  is defined in the README. The prototype viewer exporter script moved out
+  of the repository (`okf export` is the supported path), and
+  `scripts/run_batch.sh` no longer defaults to a specific model.
+
+### Added
+
+- `SECURITY.md`, `CONTRIBUTING.md`, issue/PR templates, and `.env.example`.
 
 ## [0.3.0] - 2026-12-26
 

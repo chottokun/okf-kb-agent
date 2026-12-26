@@ -3,6 +3,11 @@
 Python 3.12+ (stdlib-first) toolkit for building, validating, searching, auditing, and serving **evidence-grounded OKF v0.3 Markdown knowledge bases**, combining deterministic **source verification** (`arXiv`, Crossref `DOI`, Web/datasheets, local files, operational records), weighted **graph traversal**, a token-bounded **context compiler**, an **MCP server** (`okf-mcp`), and cache-first **EPO OPS / EPS** and **USPTO Open Data Portal (ODP)** patent clients.
 
 > [!NOTE]
+> Language policy: this README, `SECURITY.md`, and `CONTRIBUTING.md` are in
+> English; the detailed guides under [`docs/`](docs/) and most agent skills
+> under `.agents/skills/` are in Japanese. Issues and pull requests are
+> welcome in either language.
+>
 > Detailed Japanese documentation is available in [`docs/`](docs/):
 > - [docs/kb_building_guide.md](docs/kb_building_guide.md) — Step-by-step practical guide to building an OKF knowledge base from scratch (JP)
 > - [docs/okf_wiki.md](docs/okf_wiki.md) — OKF v0.3 specification, provenance rules, and CLI / MCP reference (JP)
@@ -49,7 +54,6 @@ OKF v0.3 stores knowledge as plain Markdown + YAML frontmatter (`1 topic = 1 fil
 - `scripts/release_smoke.py` — offline CLI/MCP release smoke test
 - `scripts/check_dist.py` — wheel/sdist secret and CLI-content guard
 - `scripts/check_public_repo.py` — tracked-tree secret/path guard
-- `scripts/export_kb_viewer_all.py` — prototype multi-KB viewer JSON bundle exporter (`--base`, `--out`, `--scope`)
 - `docs/kb_building_guide.md` — 第三者向け OKF ナレッジベース構築実践ガイド (JP)
 - `docs/okf_wiki.md` — OKF knowledge base design and CLI/MCP reference (JP)
 - `docs/design_rationales.md` — 設計判断の理由・古典的検索の完成・運用の落とし穴・開発メモ (JP)
@@ -57,6 +61,41 @@ OKF v0.3 stores knowledge as plain Markdown + YAML frontmatter (`1 topic = 1 fil
 - `docs/uspto_api.md` — USPTO ODP usage notes (JP)
 - `docs/release_checklist.md` — release gates, smoke tests and known limitations
 - `docs/public_release_audit.md` — public-push audit and owner checklist
+
+## Installation
+
+Requires Python 3.12+. The package is not on PyPI yet; install from source:
+
+```bash
+# With uv (recommended): clone, then sync the project environment
+git clone https://github.com/chottokun/okf-kb-agent.git
+cd okf-kb-agent && uv sync
+
+# Or install the CLIs into an existing environment from Git
+pip install "git+https://github.com/chottokun/okf-kb-agent.git"
+# Optional PDF text extraction extra:
+pip install "okf-kb-agent[pdf] @ git+https://github.com/chottokun/okf-kb-agent.git"
+```
+
+Try the bundled synthetic demo wiki (OKF v0.3, no credentials needed):
+
+```bash
+uv run okf validate examples/wiki --strict-provenance
+uv run okf search examples/wiki "progressive disclosure"
+uv run okf export examples/wiki --out /tmp/okf-export.json --json
+```
+
+## Storage and the Harness Layer
+
+A knowledge base is just a directory of Markdown files; where it lives
+(local disk, a Git repository, shared storage) is the operator's choice.
+Run validation and other read/write gates on a low-latency local working
+directory. Everything around the toolkit — scheduling, queues, sync or
+mirror distribution (rclone, Git push, CI deploys), candidate generation,
+and viewer hosting — belongs to the operator's own **harness layer**: your
+orchestration scripts and jobs, not this toolkit. One reference
+architecture is a local canonical copy with a one-way cloud-drive mirror;
+it is an example, not a requirement.
 
 ## Quick Start with `uv` (Recommended)
 
@@ -198,7 +237,20 @@ with agent skills and a graph viewer. This project is complementary rather
 than a fork: it keeps deterministic source verification, strict provenance
 gates, audit sampling, and staged promotion as its core, while read-only
 helpers from knowledge-compiler (graph export, document extraction) can be
-used alongside it in the harness layer with their license and attribution
-kept intact. Candidate-generation and bulk patent-fetch helpers likewise
-live in the harness layer, not in this toolkit: tools return evidence,
-judgment stays with the operator.
+used alongside it in your own harness layer (see "Storage and the Harness
+Layer" above) with their license and attribution kept intact. The two
+exports differ in purpose: `okf export` here emits a deterministic viewer
+JSON bundle with papers/concepts/patents records, while the
+knowledge-compiler graph export renders a standalone interactive graph
+HTML. Candidate-generation and bulk patent-fetch helpers likewise live in
+the harness layer, not in this toolkit: tools return evidence, judgment
+stays with the operator.
+
+## Contributing and Security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and the test
+gates, and [SECURITY.md](SECURITY.md) for reporting vulnerabilities.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).
