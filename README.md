@@ -95,7 +95,7 @@ mirror distribution (rclone, Git push, CI deploys), candidate generation,
 and viewer hosting — belongs to the operator's own **harness layer**: your
 orchestration scripts and jobs, not this toolkit. One reference
 architecture is a local canonical copy with a one-way cloud-drive mirror;
-it is an example, not a requirement.
+it is an example, not a requirement. As a rule of thumb, keep harness scripts in their own directory next to the knowledge bases they serve, with a short README per tool; promote a script into this toolkit only once it works the same in any environment.
 
 ## Quick Start with `uv` (Recommended)
 
