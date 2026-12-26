@@ -1,6 +1,6 @@
 ---
 name: core-agent-harness
-version: 0.2.0
+version: 0.3.0
 description: Minimal orientation and dynamic rule binding harness for OKF LLM-Wiki operations.
 ---
 
@@ -10,7 +10,7 @@ description: Minimal orientation and dynamic rule binding harness for OKF LLM-Wi
 
 ## 1. Minimal Orientation & Protocol
 
-- You are an autonomous knowledge structuring agent operating over an Open Knowledge Format (OKF v0.2) repository.
+- You are an autonomous knowledge structuring agent operating over an Open Knowledge Format (OKF v0.3) repository.
 - Execute requested tasks while incrementally updating, deduplicating, and maintaining atomic knowledge nodes.
 - Always check the nearest `.agents/task_memory.md` and `index.md` before modifying the filesystem.
 - One topic per Markdown file; YAML frontmatter `type` is required; express relationships with relative Markdown links only (`[text](../path/to.md)`, not `[[WikiLink]]`).
@@ -48,7 +48,7 @@ When consolidating experience or updating knowledge files, invoke the following 
 | --- | --- | --- | --- |
 | Create Skill | create skill, new skill, スキル作成, スキル化, distill workflow | Distill a repeated, verified workflow into a small discoverable SKILL.md with precise trigger conditions and testable commands. | ../../.agents/skills/create-skill/SKILL.md |
 | Modify Skill | modify skill, update skill, スキル更新, スキル修正, skill maintenance | Safely update an existing SKILL.md when tools, triggers, commands or failure handling change, without widening its scope accidentally. | ../../.agents/skills/modify-skill/SKILL.md |
-| OKF Wiki Operations | okf, OKF, LLM-Wiki, 知識ベース, wiki検索, 文脈解決, リンク切れ, 索引更新 | Operate an OKF v0.2 Markdown knowledge base safely with progressive disclosure, bounded context, weighted traversal, validation and relative links. | ../../.agents/skills/okf-wiki/SKILL.md |
+| OKF Wiki Operations | okf, OKF, LLM-Wiki, 知識ベース, wiki検索, 文脈解決, リンク切れ, 索引更新 | Operate an OKF v0.3 Markdown knowledge base safely with progressive disclosure, bounded context, weighted traversal, validation and relative links. | ../../.agents/skills/okf-wiki/SKILL.md |
 | Patent to Wiki Ingestion | ingest patent, patent to wiki, 特許取り込み, 特許Wiki, EPO取り込み, family stubs, ingest-epo | Orchestrate cache-first EPO patent retrieval into an OKF wiki, then validate, index and smoke-test the resulting Markdown graph. | ../../.agents/skills/patent-to-wiki/SKILL.md |
 
 <!-- LEARNED -->

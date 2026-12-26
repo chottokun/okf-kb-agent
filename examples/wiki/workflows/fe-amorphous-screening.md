@@ -6,6 +6,17 @@ resource: https://example.invalid/patent/EP9999999B1
 tags: [workflow, alloy, screening, epo]
 timestamp: 2026-10-29T00:00:00Z
 scope: workflow
+basis: mixed
+sources:
+  - id: patent-claims-ep9999999b1
+    resource: https://example.invalid/patent/EP9999999B1
+    x-okfkb-kind: patent-claims
+generated:
+  by: synthetic-example/1
+  at: "2026-10-29T00:00:00Z"
+verified:
+  - by: process:example-audit
+    at: "2026-10-29T00:00:00Z"
 ---
 # Fe基アモルファス合金の絞り込み手順
 

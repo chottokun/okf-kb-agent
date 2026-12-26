@@ -5,6 +5,13 @@ description: index.md から必要なセクションだけを辿り、文脈を�
 tags: [okf, taxonomy, progressive-disclosure]
 timestamp: 2026-10-29T00:00:00Z
 scope: taxonomy
+basis: model
+generated:
+  by: synthetic-example/1
+  at: "2026-10-29T00:00:00Z"
+verified:
+  - by: process:example-audit
+    at: "2026-10-29T00:00:00Z"
 ---
 # OKFの段階的開示
 

@@ -5,6 +5,17 @@ description: 社内ライセンス確認前の環境ではこのスクリーニ�
 tags: [gotcha, license, constraint]
 timestamp: 2026-10-30T00:00:00Z
 scope: gotchas
+basis: ops-record
+sources:
+  - id: snapshot-license-check-example
+    resource: https://example.invalid/ops/license-check
+    x-okfkb-kind: ops-record
+generated:
+  by: synthetic-example/1
+  at: "2026-10-29T00:00:00Z"
+verified:
+  - by: process:example-audit
+    at: "2026-10-29T00:00:00Z"
 ---
 # ライセンス制約で利用不可
 

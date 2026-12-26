@@ -6,6 +6,18 @@ resource: https://data.epo.org/publication-server/rest/v1.2
 tags: [gotcha, epo, claims, eps]
 timestamp: 2026-10-29T00:00:00Z
 scope: gotchas
+basis: external
+sources:
+  - id: web-data-epo-org
+    resource: https://data.epo.org/publication-server/rest/v1.2
+    x-okfkb-kind: web
+    x-okfkb-retrieved: "2026-10-29"
+generated:
+  by: synthetic-example/1
+  at: "2026-10-29T00:00:00Z"
+verified:
+  - by: process:example-audit
+    at: "2026-10-29T00:00:00Z"
 ---
 # EPOクレーム取得の落とし穴
 

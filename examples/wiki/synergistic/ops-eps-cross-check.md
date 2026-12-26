@@ -6,6 +6,17 @@ resource: https://example.invalid/patent/EP9999999B1
 tags: [synergistic, epo, verification, claims]
 timestamp: 2026-10-29T00:00:00Z
 scope: synergistic
+basis: external
+sources:
+  - id: patent-biblio-ep9999999b1
+    resource: https://example.invalid/patent/EP9999999B1
+    x-okfkb-kind: patent-biblio
+generated:
+  by: synthetic-example/1
+  at: "2026-10-29T00:00:00Z"
+verified:
+  - by: process:example-audit
+    at: "2026-10-29T00:00:00Z"
 ---
 # OPS/EPSクロスチェック
 
