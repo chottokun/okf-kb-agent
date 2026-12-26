@@ -1575,7 +1575,7 @@ def render_agents_md(skill_specs: list[dict[str, str]], *,
     lines = [
         "---",
         "name: core-agent-harness",
-        "version: 0.2.0",
+        f"version: {OKF_FORMAT_VERSION}.0",
         "description: Minimal orientation and dynamic rule binding harness "
         "for OKF LLM-Wiki operations.",
         "---",

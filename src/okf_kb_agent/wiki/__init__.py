@@ -1,4 +1,4 @@
-"""OKF v0.2 Markdown knowledge base (Pattern A/B, optional Pattern C)."""
+"""OKF v0.3 Markdown knowledge base (Pattern A/B, optional Pattern C)."""
 from __future__ import annotations
 
 import importlib

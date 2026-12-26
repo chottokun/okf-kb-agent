@@ -116,32 +116,23 @@ uv build
 
 `dist/` is ignored and must not be committed. Verify that the package version
 in `pyproject.toml`, `uv.lock`, `CHANGELOG.md` and the release tag match. The
-current package version is `0.2.0`.
+current package version is recorded in `pyproject.toml` (0.3.0 at the time of writing).
 
-## 5. First public push and release
+## 5. Release
 
-Commit and test privately on `main` first. Do **not** push the current `main`
-history: it still contains the pre-synthetic example files.
+1. Bump the version in `pyproject.toml`, refresh `uv.lock` (`uv lock`), and
+   move the `[Unreleased]` changelog entries into a dated section.
+2. Run the full test gates above and confirm CI is green on `main`.
+3. Tag the release commit and push the tag:
 
-```bash
-git add ...
-git commit -m "Release 0.2.0"
-
-# Build a clean, single-commit public history from the current tree.
-git checkout --orphan public-release
-git add -A
-git commit -m "Initial public release 0.2.0"
-git push origin public-release:main
-
-# Wait for GitHub Actions to pass on 3.12, 3.13 and 3.14.
-git tag -a v0.2.0 -m "okf-kb-agent 0.2.0"
-git push origin v0.2.0
-```
+   ```bash
+   git tag -a v<version> -m "okf-kb-agent <version>"
+   git push origin main v<version>
+   ```
 
 Do not create or push the tag before CI is green. Keep `.secrets/` and
-`data/external/` out of the archive. If the history is rewritten instead, use
-that rewritten branch in place of `public-release`. See
-`docs/public_release_audit.md`.
+`data/external/` out of every archive. See `docs/public_release_audit.md`
+for the original public-release audit record.
 
 ## 6. Rollback
 
