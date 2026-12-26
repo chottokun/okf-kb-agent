@@ -166,7 +166,8 @@ class SynonymSyncTests(unittest.TestCase):
             "# Summary\n",
         )
 
-        groups = extract_concept_synonym_groups(self.root)
+        groups = extract_concept_synonym_groups(
+            self.root, exclude_tags=["セラミックス", "放熱基板", "thermal-conductivity", "semiconductor", "パワー半導体", "ダイアタッチ", "thermal", "高熱伝導", "放熱", "半導体", "overview", "taxonomy", "grease", "pad"])
         self.assertEqual(
             groups,
             [
@@ -194,7 +195,8 @@ class SynonymSyncTests(unittest.TestCase):
             "title: '相変化 TIM（Phase-Change Thermal Interface Material）'\n"
             "tags: [phase-change, PCM, TIM, thermal-interface-material, 相変化, 熱界面材料, semiconductor, thermal]\n",
         )
-        groups = extract_concept_synonym_groups(self.root)
+        groups = extract_concept_synonym_groups(
+            self.root, exclude_tags=["セラミックス", "放熱基板", "thermal-conductivity", "semiconductor", "パワー半導体", "ダイアタッチ", "thermal", "高熱伝導", "放熱", "半導体", "overview", "taxonomy", "grease", "pad"])
         self.assertEqual(
             groups,
             [
@@ -211,7 +213,7 @@ class SynonymSyncTests(unittest.TestCase):
             "title: 'ループヒートパイプ（Loop Heat Pipe）'\n"
             "tags: [loop-heat-pipe, ループヒートパイプ, two-phase, lhp, capillary-wick, thermal, cooling, semiconductor, server, aerospace]\n",
         )
-        first = sync_synonyms(self.root)
+        first = sync_synonyms(self.root, exclude_tags=["two-phase", "capillary-wick", "thermal", "cooling", "semiconductor", "server", "aerospace"])
         self.assertTrue(first["written"])
         self.assertFalse(first["stale"])
         syn_path = self.root / "synonyms.json"
@@ -222,7 +224,7 @@ class SynonymSyncTests(unittest.TestCase):
         text = raw_first.decode("utf-8")
         self.assertTrue(text.endswith("\n"))
         data = json.loads(text)
-        self.assertEqual(list(data.keys()), ["groups", "generated_groups", "manual_groups"])
+        self.assertEqual(list(data.keys()), ["groups", "generated_groups", "manual_groups", "exclude_tags"])
         self.assertEqual(data["generated_groups"], [["loop-heat-pipe", "ループヒートパイプ", "lhp"]])
         self.assertEqual(data["manual_groups"], [])
         self.assertEqual(data["groups"], [["loop-heat-pipe", "ループヒートパイプ", "lhp"]])
@@ -250,7 +252,7 @@ class SynonymSyncTests(unittest.TestCase):
             "type: Concept\ntitle: 'ヒートパイプ'\ntags: [heat-pipe, ヒートパイプ, thermal]\n",
         )
 
-        res = sync_synonyms(self.root)
+        res = sync_synonyms(self.root, exclude_tags=["thermal"])
         self.assertTrue(res["written"])
         data = json.loads(syn_path.read_text(encoding="utf-8"))
         self.assertEqual(
@@ -336,11 +338,34 @@ class SynonymSyncTests(unittest.TestCase):
         self.assertIn("tier_a_tags", updated)
         self.assertEqual(updated["tier_a_tags"], ["custom-tier-a", "alsic"])
 
+    def test_sync_synonyms_preserves_kb_exclude_tags(self):
+        write(
+            self.root,
+            "concepts/spray-cooling.md",
+            "type: Concept\ntitle: 'Spray Cooling'\ntags: [spray-cooling, cooling]\n",
+        )
+        (self.root / "synonyms.json").write_text(
+            json.dumps({"exclude_tags": ["cooling"]}), encoding="utf-8")
+        sync_synonyms(self.root)
+        payload = json.loads(
+            (self.root / "synonyms.json").read_text(encoding="utf-8"))
+        self.assertEqual(payload["exclude_tags"], ["cooling"])
+        flat = [t for group in payload["generated_groups"] for t in group]
+        self.assertNotIn("cooling", flat)
+        # Explicit exclude_tags are persisted into the KB configuration.
+        sync_synonyms(self.root, exclude_tags=["thermal"])
+        payload = json.loads(
+            (self.root / "synonyms.json").read_text(encoding="utf-8"))
+        self.assertEqual(payload["exclude_tags"], ["cooling", "thermal"])
+
     def test_classify_tag_tier(self):
         # Excluded tags -> None
-        self.assertIsNone(classify_tag_tier("cooling"))
-        self.assertIsNone(classify_tag_tier("thermal-management"))
+        # Structural tags are excluded by default; domain tags are not.
         self.assertIsNone(classify_tag_tier("patent"))
+        self.assertIsNone(classify_tag_tier("workflow"))
+        self.assertEqual(classify_tag_tier("cooling"), "Tier B")
+        self.assertIsNone(
+            classify_tag_tier("cooling", exclude_tags=["cooling"]))
 
         # Concept slug match -> Tier A
         self.assertEqual(
@@ -384,9 +409,13 @@ class SynonymSyncTests(unittest.TestCase):
             "type: Index\ntitle: 'Index'\ntags: [index-tag]\n",
         )
 
+        # Domain exclude tags are KB-local configuration in synonyms.json.
+        (self.root / "synonyms.json").write_text(
+            json.dumps({"exclude_tags": ["cooling", "thermal", "mmc"]}),
+            encoding="utf-8")
         inv = inventory_wiki_tags(self.root)
         self.assertEqual(inv["total_concepts"], 2)
-        # Tags: spray-cooling, cooling, dielectric-fluid, alsic, thermal, mmc (cooling, thermal, mmc are excluded)
+        # Tags: spray-cooling, cooling, dielectric-fluid, alsic, thermal, mmc (cooling, thermal, mmc excluded via KB config)
         self.assertIn("spray-cooling", inv["tags_by_tier"]["Tier A"])
         self.assertIn("alsic", inv["tags_by_tier"]["Tier A"])
         self.assertIn("dielectric-fluid", inv["tags_by_tier"]["Tier B"])
@@ -394,13 +423,13 @@ class SynonymSyncTests(unittest.TestCase):
         self.assertEqual(inv["tier_counts"]["Tier B"], 1)
         self.assertEqual(inv["tag_frequencies"]["dielectric-fluid"], 1)
 
-    def test_exclude_tags_additive_union_preserves_cooling(self):
-        """Seed 4: exclude_tags=['foo'] adds to DEFAULT_EXCLUDE_TAGS without replacing them."""
-        # 'cooling' is in DEFAULT_EXCLUDE_TAGS, 'custom-exclude' is custom
-        self.assertIsNone(classify_tag_tier("cooling", exclude_tags=["custom-exclude"]))
+    def test_exclude_tags_additive_union_preserves_defaults(self):
+        """exclude_tags adds to DEFAULT_EXCLUDE_TAGS without replacing them."""
+        # 'workflow' is a structural default, 'custom-exclude' is custom
+        self.assertIsNone(classify_tag_tier("workflow", exclude_tags=["custom-exclude"]))
         self.assertIsNone(classify_tag_tier("custom-exclude", exclude_tags=["custom-exclude"]))
         self.assertEqual(
-            classify_tag_provenance("cooling", exclude_tags=["custom-exclude"]),
+            classify_tag_provenance("workflow", exclude_tags=["custom-exclude"]),
             "excluded",
         )
         self.assertEqual(
@@ -410,10 +439,16 @@ class SynonymSyncTests(unittest.TestCase):
 
     def test_classify_tag_provenance_rules_and_normalization(self):
         """Verify 6 provenance values, deterministic precedence, and hyphen/space normalization."""
-        # 1. excluded
-        self.assertEqual(classify_tag_provenance("cooling"), "excluded")
-        self.assertEqual(classify_tag_provenance("liquid-cooling"), "excluded")
-        self.assertEqual(classify_tag_provenance("liquid cooling"), "excluded")
+        # 1. excluded (structural default, or KB-configured domain tag)
+        self.assertEqual(classify_tag_provenance("workflow"), "excluded")
+        self.assertEqual(
+            classify_tag_provenance(
+                "liquid-cooling", exclude_tags=["liquid-cooling"]),
+            "excluded")
+        self.assertEqual(
+            classify_tag_provenance(
+                "liquid cooling", exclude_tags=["liquid-cooling"]),
+            "excluded")
 
         # 2. concept_slug
         self.assertEqual(
@@ -486,9 +521,9 @@ class SynonymSyncTests(unittest.TestCase):
         )
 
         # Precedence: excluded > concept_slug > concept_slug_other > tier_a_tags > manual_group > free
-        # e.g., 'cooling' even if matching concept_slug is excluded
+        # e.g., 'workflow' even if matching concept_slug is excluded
         self.assertEqual(
-            classify_tag_provenance("cooling", concept_slug="cooling"),
+            classify_tag_provenance("workflow", concept_slug="workflow"),
             "excluded",
         )
 

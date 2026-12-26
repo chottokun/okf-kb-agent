@@ -142,7 +142,7 @@ class CandidateCoreTests(unittest.TestCase):
             sc["scanned_fixed_vocabulary_tags"] + sc["scanned_free_tags"] + sc["scanned_excluded_tags"],
             sc["scanned_concept_tags_total"],
         )
-        self.assertEqual(sc["scanned_excluded_tags"], 1)  # 'cooling' is excluded
+        self.assertEqual(sc["scanned_excluded_tags"], 0)  # no KB exclude_tags configured
 
     def test_filename_and_synonym_relations(self):
         """Test name_occupied relation and manual synonym relation."""
@@ -410,7 +410,8 @@ class CandidateCoreTests(unittest.TestCase):
             "type: Concept\ntitle: 'Power Module'\ntags: [power-module, die-attach]\n",
             "# Power Module\n",
         )
-        (self.root / "synonyms.json").write_text("{}", encoding="utf-8")
+        (self.root / "synonyms.json").write_text(
+            json.dumps({"exclude_tags": ["die-attach"]}), encoding="utf-8")
 
         checker = CandidateChecker(self.root)
         result = checker.check_candidates(["die-attach"])
@@ -488,7 +489,8 @@ class CandidateCoreTests(unittest.TestCase):
             "type: Concept\ntitle: 'Spray Cooling'\ntags: [spray-cooling, cooling, dielectric-fluid]\n",
             "# Spray Cooling\n",
         )
-        (self.root / "synonyms.json").write_text("{}", encoding="utf-8")
+        (self.root / "synonyms.json").write_text(
+            json.dumps({"exclude_tags": ["cooling"]}), encoding="utf-8")
         prop_file = self.root / "proposal.md"
         prop_file.write_text(
             """### Candidate Proposal Pool

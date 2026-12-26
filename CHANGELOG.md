@@ -6,6 +6,13 @@ semantic versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- Synonym tag exclusion is domain-neutral by default: only structural tags
+  are excluded unless a KB lists its own broad domain tags under
+  `exclude_tags` in `<wiki>/synonyms.json` (preserved by `sync-synonyms`,
+  or set with the repeatable `--exclude-tag` option).
+
 ## [0.3.0] - 2026-12-26
 
 ### Added

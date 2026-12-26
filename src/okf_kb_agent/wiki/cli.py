@@ -224,6 +224,11 @@ def _parser() -> argparse.ArgumentParser:
     p_sync_syn.add_argument("dir")
     p_sync_syn.add_argument("--synonyms", default=None,
                             help="alias file (default: <wiki>/synonyms.json)")
+    p_sync_syn.add_argument("--exclude-tag", action="append", default=None,
+                            metavar="TAG",
+                            help="domain tag to exclude from generated groups "
+                                 "(repeatable; persisted as exclude_tags in "
+                                 "synonyms.json)")
     p_sync_syn.add_argument("--check", action="store_true",
                             help="exit 1 if synonyms.json is missing or stale")
     p_sync_syn.add_argument("--json", action="store_true")
@@ -517,7 +522,7 @@ def _parser() -> argparse.ArgumentParser:
         help="set generated {by, at} on named notes",
     )
     p_stamp_gen.add_argument("dir", help="wiki root directory")
-    p_stamp_gen.add_argument("--by", required=True, help="producer actor (e.g. okf-glm-runner/1)")
+    p_stamp_gen.add_argument("--by", required=True, help="producer actor (e.g. my-builder/1)")
     p_stamp_gen.add_argument("--at", default=None, help="ISO date or timestamp (default: today UTC)")
     p_stamp_gen.add_argument("notes", nargs="+", help="note paths relative to wiki root")
     p_stamp_gen.add_argument("--json", action="store_true", help="output JSON report")
@@ -527,7 +532,7 @@ def _parser() -> argparse.ArgumentParser:
         help="append verified {by, at} event on named notes (idempotent)",
     )
     p_stamp_ver.add_argument("dir", help="wiki root directory")
-    p_stamp_ver.add_argument("--by", required=True, help="auditor actor (e.g. process:okf-morning-audit)")
+    p_stamp_ver.add_argument("--by", required=True, help="auditor actor (e.g. process:my-audit)")
     p_stamp_ver.add_argument("--at", default=None, help="ISO date or timestamp (default: today UTC)")
     p_stamp_ver.add_argument("notes", nargs="+", help="note paths relative to wiki root")
     p_stamp_ver.add_argument("--json", action="store_true", help="output JSON report")
@@ -747,6 +752,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         summary = sync_synonyms(
             args.dir,
             synonyms_path=args.synonyms,
+            exclude_tags=args.exclude_tag,
             check=args.check,
         )
         if args.json:

@@ -38,23 +38,11 @@ __all__ = [
 
 _SYNONYM_FAILURE_THRESHOLD = 0.15
 
+# Structural tags only. Domain-specific broad tags belong to each KB's own
+# configuration: list them under "exclude_tags" in <wiki>/synonyms.json
+# (preserved by sync-synonyms) or pass exclude_tags / --exclude-tag.
 DEFAULT_EXCLUDE_TAGS: frozenset[str] = frozenset({
-    # Broad domain / physical property / category / facet tags
-    "semiconductor", "半導体", "パワー半導体", "wide-bandgap",
-    "thermal", "thermal-conductivity", "熱伝導率", "高熱伝導",
-    "thermal-management", "放熱", "cooling", "liquid-cooling", "two-phase",
-    "heat-spreader", "ヒートスプレッダ", "heat-sink",
-    "substrate", "放熱基板", "baseplate", "ceramic-substrate",
-    "packaging", "package", "power-module",
-    "server", "data-center", "aerospace", "high-power",
-    "cte", "low-cte", "insulating", "dielectric", "anisotropic",
-    "composite", "mmc", "metal-matrix-composite", "ceramics", "セラミックス",
-    "filler", "フィラー", "thermal-sheet", "放熱シート",
-    "wick", "capillary-wick", "die-attach", "ダイアタッチ",
-    "grease", "pad", "graphite", "黒鉛", "cvd", "hemt",
-    "materials", "benchmark", "overview", "taxonomy", "measurement",
-    # OKF / patent structural tags
-    "okf", "epo", "patent", "stub", "example", "synthetic",
+    "okf", "patent", "stub", "example", "synthetic",
     "workflow", "gotcha", "gotchas", "synergistic", "synergy",
     "buildlog", "summary", "provenance-v4",
 })
@@ -387,6 +375,9 @@ def extract_concept_synonym_groups(
     """Extract deterministic synonym groups from concept notes in ``root``."""
     root_path = Path(root)
     excluded = {t.strip().casefold() for t in DEFAULT_EXCLUDE_TAGS}
+    kb_exclude = _load_existing_exclude_tags(root_path / "synonyms.json")
+    if kb_exclude:
+        excluded |= {t.casefold() for t in kb_exclude}
     if exclude_tags is not None:
         excluded |= {
             " ".join(str(t).split()).casefold()
@@ -492,6 +483,9 @@ def _load_existing_manual_groups(synonyms_path: Path) -> list[list[str]]:
         if "groups" in data:
             # Legacy dict format without generated_groups -> migrate to manual_groups
             return _normalize_group_list(data["groups"], label="manual_groups")
+        if set(data) <= {"exclude_tags", "tier_a_tags"}:
+            # KB-local configuration only; no alias groups yet.
+            return []
     raise ValueError("synonyms must be a list of alias groups or a sync object")
 
 
@@ -518,6 +512,36 @@ def _load_existing_tier_a_tags(synonyms_path: Path) -> list[str] | None:
         return []
     return None
 
+
+def _normalize_exclude_tags(raw: Any) -> list[str]:
+    if not isinstance(raw, list):
+        raise ValueError("exclude_tags must be a list of tag strings")
+    result: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError("exclude_tags must be a list of tag strings")
+        term = " ".join(item.split())
+        cf = term.casefold()
+        if cf not in seen:
+            seen.add(cf)
+            result.append(term)
+    return result
+
+
+def _load_existing_exclude_tags(synonyms_path: Path) -> list[str] | None:
+    """KB-local domain exclude tags from synonyms.json, or None if unset."""
+    if not synonyms_path.exists():
+        return None
+    try:
+        data = json.loads(synonyms_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"{synonyms_path}: invalid synonyms JSON: {exc.msg}"
+        ) from exc
+    if isinstance(data, dict) and "exclude_tags" in data:
+        return _normalize_exclude_tags(data.get("exclude_tags"))
+    return None
 
 def _merge_manual_and_generated_groups(
     manual_groups: list[list[str]],
@@ -576,8 +600,14 @@ def plan_synonyms_sync(
     )
     manual_groups = _load_existing_manual_groups(target)
     tier_a_tags = _load_existing_tier_a_tags(target)
+    kb_exclude = _load_existing_exclude_tags(target)
+    effective_exclude = list(kb_exclude or [])
+    if exclude_tags is not None:
+        for term in _normalize_exclude_tags(list(exclude_tags)):
+            if term.casefold() not in {t.casefold() for t in effective_exclude}:
+                effective_exclude.append(term)
     generated_groups = extract_concept_synonym_groups(
-        root_path, exclude_tags=exclude_tags
+        root_path, exclude_tags=effective_exclude
     )
     groups = _merge_manual_and_generated_groups(
         manual_groups, generated_groups
@@ -589,6 +619,8 @@ def plan_synonyms_sync(
     }
     if tier_a_tags is not None:
         payload["tier_a_tags"] = tier_a_tags
+    if kb_exclude is not None or effective_exclude:
+        payload["exclude_tags"] = effective_exclude
     if groups:
         SynonymIndex.from_data(payload, path=str(target))
     content = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
@@ -752,6 +784,16 @@ def inventory_wiki_tags(
     tier_a_tags = _load_existing_tier_a_tags(target_syn) if target_syn.exists() else []
     if tier_a_tags is None:
         tier_a_tags = []
+    kb_exclude = (
+        _load_existing_exclude_tags(target_syn) if target_syn.exists() else None
+    ) or []
+    effective_exclude = list(kb_exclude)
+    if exclude_tags is not None:
+        for term in exclude_tags:
+            if isinstance(term, str) and term.strip() and term.casefold() not in {
+                t.casefold() for t in effective_exclude
+            }:
+                effective_exclude.append(term.strip())
 
     concept_files = sorted(
         p for p in concepts_dir.glob("*.md")
@@ -790,7 +832,7 @@ def inventory_wiki_tags(
                 all_concept_slugs=all_slugs,
                 manual_groups=manual_groups,
                 tier_a_list=tier_a_tags,
-                exclude_tags=exclude_tags,
+                exclude_tags=effective_exclude,
             )
             tags_by_provenance[prov].add(tag)
 

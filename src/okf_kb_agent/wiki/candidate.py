@@ -14,6 +14,7 @@ from typing import Any, Iterable
 from .._common import _safe_name
 from .model import load_concept
 from .synonyms import (
+    _load_existing_exclude_tags,
     _load_existing_manual_groups,
     _load_existing_tier_a_tags,
     classify_tag_provenance,
@@ -125,6 +126,7 @@ class CandidateChecker:
         self._manual_groups: list[list[str]] = []
         self._generated_groups: list[list[str]] = []
         self._tier_a_tags: list[str] = []
+        self._exclude_tags: list[str] = []
         self._synonyms_json_parse_error: str | None = None
         self._tier_a_tags_key_present: bool = False
         self._tier_a_tags_count: int = 0
@@ -155,6 +157,13 @@ class CandidateChecker:
                     loaded_tier_a = _load_existing_tier_a_tags(self.synonyms_path)
                     if loaded_tier_a is not None:
                         self._tier_a_tags = loaded_tier_a
+                except Exception:
+                    pass
+                try:
+                    loaded_exclude = _load_existing_exclude_tags(
+                        self.synonyms_path)
+                    if loaded_exclude is not None:
+                        self._exclude_tags = loaded_exclude
                 except Exception:
                     pass
 
@@ -199,6 +208,7 @@ class CandidateChecker:
                     tag,
                     manual_groups=self._manual_groups,
                     tier_a_list=self._tier_a_tags,
+                    exclude_tags=self._exclude_tags,
                     concept_slug=slug,
                     all_concept_slugs=all_slugs,
                 )
@@ -304,6 +314,7 @@ class CandidateChecker:
                         all_concept_slugs=all_slugs,
                         manual_groups=self._manual_groups,
                         tier_a_list=self._tier_a_tags,
+                        exclude_tags=self._exclude_tags,
                     )
                     relations.tag_on.append({
                         "tag": tag_str,
