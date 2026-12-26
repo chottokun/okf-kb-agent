@@ -1,8 +1,10 @@
 [project]
 name = "okf-kb-agent"
-version = "0.2.0"
-description = "EPO/USPTO patent data access + OKF v0.2 Markdown knowledge base"
+version = "0.3.0"
+description = "EPO/USPTO patent data access + OKF v0.3 Markdown knowledge base"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 authors = [{name = "Chottokun"}]
 requires-python = ">=3.12"
 dependencies = []
@@ -11,6 +13,8 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Operating System :: OS Independent",
+    "Topic :: Scientific/Engineering :: Information Analysis",
 ]
 
 [project.optional-dependencies]
@@ -26,6 +30,8 @@ okf-mcp = "okf_kb_agent.wiki.mcp_server:main"
 
 [project.urls]
 Repository = "https://github.com/chottokun/okf-kb-agent"
+Issues = "https://github.com/chottokun/okf-kb-agent/issues"
+Changelog = "https://github.com/chottokun/okf-kb-agent/blob/main/CHANGELOG.md"
 
 [build-system]
 requires = ["uv_build>=0.13.3,<0.14"]

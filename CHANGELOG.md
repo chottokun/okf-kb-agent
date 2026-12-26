@@ -6,8 +6,11 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
 ### Added
 
+- Apache-2.0 `LICENSE` file and matching `pyproject.toml` license metadata.
 - OKF v0.3 format throughout (`OKF_FORMAT_VERSION = "0.3"`): `sources` entries
   with `resource`, `generated {by, at}` / `verified [{by, at}]` separation,
   and `x-okfkb-*` extension keys.

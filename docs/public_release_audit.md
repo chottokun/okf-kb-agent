@@ -55,7 +55,8 @@ Terms: <https://www.epo.org/en/service-support/ordering/terms-and-conditions/ops
 
 ## Owner decisions before a public push
 
-- [ ] Choose a license (`pyproject.toml` currently has no `license` field).
+- [x] License chosen: Apache-2.0 (`LICENSE` file and `pyproject.toml`
+      `license` field, added 2026-12-26).
 - [x] Public repository is
       `https://github.com/chottokun/okf-kb-agent`.
 - [x] Replaced private `BUNDLE_README.md` with public `README.md` and excluded
