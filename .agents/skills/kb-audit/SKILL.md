@@ -63,7 +63,7 @@ trigger_conditions:
 
 ## 5. 記録の型
 
-監査記録（Markdown）には次の項目を必ず含める。保存先は従来どおり Drive の `records`（運用手順側の指定に従う）。
+監査記録（Markdown）には次の項目を必ず含める。保存先は正本ルートの `records/`（Drive はそのミラー。運用手順側の指定に従う）。
 
 - **対象 KB・ユニット**
 - **構築者（Builder）** / **監査者（Auditor）** / **日付**

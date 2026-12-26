@@ -1,16 +1,16 @@
 # okf-kb-agent
 
-Python 3.12+ (stdlib-first) toolkit for building, validating, searching, auditing, and serving **evidence-grounded OKF v0.2 Markdown knowledge bases**, combining deterministic **source verification** (`arXiv`, Crossref `DOI`, Web/datasheets, local files, operational records), weighted **graph traversal**, a token-bounded **context compiler**, an **MCP server** (`okf-mcp`), and cache-first **EPO OPS / EPS** and **USPTO Open Data Portal (ODP)** patent clients.
+Python 3.12+ (stdlib-first) toolkit for building, validating, searching, auditing, and serving **evidence-grounded OKF v0.3 Markdown knowledge bases**, combining deterministic **source verification** (`arXiv`, Crossref `DOI`, Web/datasheets, local files, operational records), weighted **graph traversal**, a token-bounded **context compiler**, an **MCP server** (`okf-mcp`), and cache-first **EPO OPS / EPS** and **USPTO Open Data Portal (ODP)** patent clients.
 
 > [!NOTE]
 > Detailed Japanese documentation is available in [`docs/`](docs/):
 > - [docs/kb_building_guide.md](docs/kb_building_guide.md) — Step-by-step practical guide to building an OKF knowledge base from scratch (JP)
-> - [docs/okf_wiki.md](docs/okf_wiki.md) — OKF v0.2 specification, provenance rules, and CLI / MCP reference (JP)
+> - [docs/okf_wiki.md](docs/okf_wiki.md) — OKF v0.3 specification, provenance rules, and CLI / MCP reference (JP)
 > - [docs/design_rationales.md](docs/design_rationales.md) — Design rationales, classical keyword search completion, and operational gotchas (JP)
 
 ## Supported Knowledge Base Profiles
 
-OKF v0.2 stores knowledge as plain Markdown + YAML frontmatter (`1 topic = 1 file`) with explicit provenance (`basis`, `sources`, `verified_at`) and relative-link edges:
+OKF v0.3 stores knowledge as plain Markdown + YAML frontmatter (`1 topic = 1 file`; only `type` is required) with explicit provenance (`sources` entries with `resource`, `generated {by, at}`, `verified [{by, at}]`, and `x-okfkb-*` extension keys) and relative-link edges:
 
 | Profile | Typical `sources:` Kinds | Evidence Grounding | Best Suited For |
 | --- | --- | --- | --- |
@@ -23,9 +23,9 @@ OKF v0.2 stores knowledge as plain Markdown + YAML frontmatter (`1 topic = 1 fil
 
 ### OKF Knowledge Base (`src/okf_kb_agent/wiki/`)
 
-- `src/okf_kb_agent/wiki/` — OKF v0.2 Markdown knowledge base (Pattern A in-memory; Pattern B SQLite-FTS5; optional Pattern C)
+- `src/okf_kb_agent/wiki/` — OKF v0.3 Markdown knowledge base (Pattern A in-memory; Pattern B SQLite-FTS5; optional Pattern C)
 - `src/okf_kb_agent/wiki/verify.py` — deterministic source verifier & snapshot grounding for `arXiv`, `DOI`, Web URLs, and local files (`okf verify-source`)
-- `src/okf_kb_agent/wiki/validate.py` — structure, link, provenance (`--strict-provenance`), and evidence snapshot (`--check-evidence`) gates
+- `src/okf_kb_agent/wiki/validate.py` — structure, strict YAML frontmatter parsing (invalid flow scalars are rejected), link resolution (including generated index pages), provenance (`--strict-provenance`), and evidence snapshot (`--check-evidence`) gates
 - `src/okf_kb_agent/wiki/candidate.py` — pre-flight duplicate, synonym, and tag-collision checker (`okf candidate-check`)
 - `src/okf_kb_agent/wiki/search.py` & `src/okf_kb_agent/wiki/graph.py` — classical keyword search (`AND`/`OR`/`*`, typo/inflection fallback, score breakdown), weighted traversal, unweighted BFS neighbor & link-context lookup (`okf neighbors`), and link reachability diagnostics (`okf links`)
 - `src/okf_kb_agent/wiki/claims.py` — deterministic numeric-claim extraction and seeded audit sampling (`okf claims`)
@@ -189,3 +189,16 @@ eps = EpsClient()
 print(eps.info("EP9999999B1")["date_publ"])
 PY
 ```
+
+## Related OKF Tools
+
+[GoogleCloudPlatform/knowledge-compiler](https://github.com/GoogleCloudPlatform/knowledge-compiler)
+(Apache-2.0) compiles documents and sessions into an OKF v0.3 Markdown wiki
+with agent skills and a graph viewer. This project is complementary rather
+than a fork: it keeps deterministic source verification, strict provenance
+gates, audit sampling, and staged promotion as its core, while read-only
+helpers from knowledge-compiler (graph export, document extraction) can be
+used alongside it in the harness layer with their license and attribution
+kept intact. Candidate-generation and bulk patent-fetch helpers likewise
+live in the harness layer, not in this toolkit: tools return evidence,
+judgment stays with the operator.

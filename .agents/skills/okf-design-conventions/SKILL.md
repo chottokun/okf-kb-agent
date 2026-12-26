@@ -119,8 +119,9 @@ snapshots).
 
 - Pass criteria (all types): validate exits 0 with 0 errors and 0 unexplained
   orphans; `index --check` exits 0.
-- Over the Drive mount, run gates detached and poll the log (cold validate
-  takes ~100–350 s over the mount vs <1 s local).
+- Run gates against the canonical local KB root, not a cloud-drive mirror
+  mount (cold validate takes ~100–350 s over a mount vs <1 s local; if a
+  mount must be used, run detached and poll the log).
 
 ## 8. Skill File Layout (SKILL.md summary, detail in references/)
 

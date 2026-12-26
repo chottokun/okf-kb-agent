@@ -148,7 +148,7 @@ python -m okf_kb_agent.epo --refresh search 'pa="EXAMPLE INDUSTRY"'
 
 ## 5. OKF Wiki・MCP との連携
 
-取得した特許データを OKF v0.2 ナレッジベース（Markdown + 相対リンクグラフ）へ取り込む場合は、
+取得した特許データを OKF v0.3 ナレッジベース（Markdown + 相対リンクグラフ）へ取り込む場合は、
 `okf ingest-epo` コマンドまたは MCP の `okf_ingest_epo` ツールを使用してください（詳細は `docs/okf_wiki.md` を参照）。
 カスタムスクリプトから利用する場合は、直接 `from okf_kb_agent.epo import OpsClient, EpsClient` を import してください。
 

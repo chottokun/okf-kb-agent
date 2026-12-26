@@ -1,4 +1,4 @@
-# Release checklist (OKF v0.2)
+# Release checklist (OKF v0.3 format; package version is tracked separately)
 
 This checklist is for the current repository scope: EPO/USPTO clients plus the
 OKF Markdown knowledge base, optional Pattern C infrastructure, MCP servers and

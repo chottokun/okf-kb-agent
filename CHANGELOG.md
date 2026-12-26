@@ -8,6 +8,10 @@ semantic versioning.
 
 ### Added
 
+- OKF v0.3 format throughout (`OKF_FORMAT_VERSION = "0.3"`): `sources` entries
+  with `resource`, `generated {by, at}` / `verified [{by, at}]` separation,
+  and `x-okfkb-*` extension keys.
+
 - `okf neighbors` CLI command and MCP `okf_neighbors` tool (`WikiGraph.neighbors()`),
   providing deterministic unweighted BFS neighbor discovery (`hop` asc ->
   `shortest_paths` desc -> `concept_id` asc) with traversal `path`,
@@ -46,6 +50,11 @@ semantic versioning.
   `--backend` help.
 
 ### Fixed
+
+- `okf validate` now rejects invalid YAML flow scalars in frontmatter (e.g.
+  unquoted `[XX]` inside flow sequences) and resolves links inside generated
+  index pages; `okf export` counts Patent-typed concept notes in patent
+  statistics.
 
 - Fixed variable shadowing in `_common._safe_name` where non-ASCII-only inputs
   hashed the emptied string (`da39a3ee5e6b`) instead of the original input,
