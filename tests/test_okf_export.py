@@ -310,6 +310,40 @@ class TestOkfExport(unittest.TestCase):
                 ["legacy-note", "v03-note"],
             )
 
+    def test_concept_patent_notes_counted_in_patents(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            kb = Path(tmpdir) / "kb-pat"
+            cdir = kb / "concepts"
+            cdir.mkdir(parents=True)
+            (cdir / "patent-ep111a1.md").write_text(
+                "---\ntype: Patent\ntitle: \"Concept Patent\"\n"
+                "publication: EP111A1\ntags: [patent, ep]\n"
+                "basis: external\nsources: []\n---\n\n# Concept Patent\n",
+                encoding="utf-8",
+            )
+            self._write_concept(
+                kb, "plain", title="Plain", sources=[],
+                body="See [pat](patent-ep111a1.md).\n",
+            )
+            pdir = kb / "patents"
+            pdir.mkdir()
+            (pdir / "EP222A1.md").write_text(
+                "---\ntype: Patent\ntitle: \"Dir Patent\"\n"
+                "publication: EP222A1\ntags: [patent]\n---\n\n# Dir\n",
+                encoding="utf-8",
+            )
+            res = export_kb(kb, cache_dirs=[], format_version=2)
+            self.assertEqual(res["stats"]["concepts"], 2)
+            self.assertEqual(res["stats"]["patents"], 2)
+            # concept patent is not double-counted in total_notes
+            self.assertEqual(res["stats"]["total_notes"], 3)
+            by_slug = {e["slug"]: e for e in res["patents"]}
+            self.assertEqual(by_slug["patent-ep111a1"]["publication"], "EP111A1")
+            self.assertEqual(by_slug["patent-ep111a1"]["related_concepts"], ["plain"])
+            res_pat = export_kb(kb, cache_dirs=[], format_version=2, scope="patents")
+            self.assertEqual(res_pat["stats"]["patents"], 2)
+            self.assertEqual(res_pat["stats"]["total_notes"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

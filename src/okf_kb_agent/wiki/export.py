@@ -414,6 +414,8 @@ def export_kb(
     concept_slugs = {p.stem for p in concept_files}
 
     concepts: list[dict[str, Any]] = []
+    concept_links: dict[str, list[str]] = {}
+    concept_patents: list[dict[str, Any]] = []
     patent_to_concepts: dict[str, list[str]] = {}
     papers_by_id: dict[str, dict[str, Any]] = {}
     warnings: list[str] = []
@@ -497,6 +499,18 @@ def export_kb(
                     seen_patent_cf.add(entry.id.casefold())
                     patent_source_ids.append(entry.id)
 
+        concept_links[slug] = links
+        if fm.get("type") == "Patent":
+            # Patent notes may live under concepts/ (type: Patent) instead of
+            # patents/; they belong in the patents list/stats as well.
+            concept_patents.append({
+                "slug": slug,
+                "title": fm.get("title"),
+                "tags": fm.get("tags") or [],
+                "publication": fm.get("publication"),
+                "related_concepts": [],  # filled after the loop
+            })
+
         if scope == "patents":
             continue
 
@@ -521,6 +535,7 @@ def export_kb(
         concepts.append(concept_obj)
 
     patents: list[dict[str, Any]] = []
+    dir_patent_count = 0
     if scope != "concepts":
         for p in patent_files:
             fm, _b = _parse_note(p)
@@ -531,6 +546,26 @@ def export_kb(
                 "publication": fm.get("publication"),
                 "related_concepts": patent_to_concepts.get(p.stem, []),
             })
+        dir_patent_count = len(patents)
+        seen_slugs = {e["slug"].casefold() for e in patents}
+        seen_pubs = {
+            str(e["publication"]).casefold()
+            for e in patents if e.get("publication")
+        }
+        for entry in concept_patents:
+            pub = entry.get("publication")
+            if entry["slug"].casefold() in seen_slugs:
+                continue
+            if pub and str(pub).casefold() in seen_pubs:
+                continue
+            entry["related_concepts"] = [
+                src for src, targets in concept_links.items()
+                if entry["slug"] in targets and src != entry["slug"]
+            ]
+            patents.append(entry)
+            seen_slugs.add(entry["slug"].casefold())
+            if pub:
+                seen_pubs.add(str(pub).casefold())
 
     groups: list[Any] = []
     syn_path = kb_path / "synonyms.json"
@@ -545,7 +580,7 @@ def export_kb(
     stats: dict[str, Any] = {
         "concepts": len(concepts),
         "patents": len(patents),
-        "total_notes": len(concepts) + len(patents),
+        "total_notes": len(concepts) + dir_patent_count if scope == "all" else len(concepts) + len(patents),
         "synonym_groups": len(groups),
     }
     if format_version >= 2:
