@@ -115,10 +115,10 @@ sources:                     # 任意: OKF v0.3 エントリ形式の出典リ�
     x-okfkb-kind: patent-claims
     x-okfkb-via: epo-ops
 generated:                   # 構築者が記録（{by, at}）
-  by: okf-glm-runner/1
+  by: my-builder/1
   at: "2026-11-28T00:00:00Z"
 verified:                    # 検証イベント列（[{by, at}]）
-  - by: process:okf-morning-audit
+  - by: process:my-audit
     at: "2026-11-28T06:00:00Z"
 ---
 ```
@@ -870,7 +870,7 @@ uv run okf search examples/wiki "クレーム" --backend sqlite \
 - EPO 以外のソース（USPTO）は既存の `uspto` クライアントで取得し、
   `type`/`scope` を付けた Markdown を生成すれば同じグラフに載ります。
   USPTO → OKF の自動インジェスタは未接続です（今回の対象外）。
-- 複数 KB をビューア向け JSON バンドルへまとめる汎用 `okf export` CLI（`format_version=2`、`genre` 軸による論文 `papers[]` 導出、`index.md` 出現順維持、オフライン・ローカルキャッシュ完結＋未キャッシュ／タイトル欠落時の最小レコード＋ `warnings` 出力）を実装済みです（`scripts/export_kb_viewer_all.py` は `format_version=1` 互換の先行プロトタイプです）。
+- 複数 KB をビューア向け JSON バンドルへまとめる汎用 `okf export` CLI（`format_version=2`、`genre` 軸による論文 `papers[]` 導出、`index.md` 出現順維持、オフライン・ローカルキャッシュ完結＋未キャッシュ／タイトル欠落時の最小レコード＋ `warnings` 出力）を実装済みです（`format_version=1` は旧形式との互換用です）。
 - 大規模化したら `okf stats` と `okf eval-synonyms` の推奨を目安に、
   B/C へ明示的に移行してください。
 

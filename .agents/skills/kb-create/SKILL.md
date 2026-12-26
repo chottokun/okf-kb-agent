@@ -1,6 +1,6 @@
 ---
 name: KB Create
-description: Create a new OKF knowledge base end to end — fix the frame decisions with the owner, scaffold with okf init in the canonical local KB root (Drive is a mirror), seed under Stage-1 full verification, then wire the new KB into sync, catalog, queue conversion, and the viewer refresh so the growth loop can reach it.
+description: Create a new OKF knowledge base end to end — fix the frame decisions with the owner, scaffold with okf init at an operator-chosen location, seed under Stage-1 full verification, then wire the new KB into whatever sync, catalog, queue, and viewer integration points the operator runs.
 trigger_conditions:
   - 新規KB
   - KB作成
@@ -20,13 +20,15 @@ trigger_conditions:
 - **slug**: `kb-<name>` 形式（lowercase kebab）。
 - **形／プロファイル**: paper-centric／patent-centric／ops-record のどれか（判断材料は `okf-design-conventions` と `kb-batch-discipline/references/` の各プロファイル）。
 - **対象範囲と種の規模**: 何を扱う KB か、最初の種を何件程度にするか。
-- **ダッシュボード配布**: 配布用ミラーの `dashboard/<kb>/` 2点セット（単独HTML＋export JSON）の対象にするかどうか。
+- **配布形態**: export バンドルや単独HTMLなどの配布対象にするかどうか（配布は任意のハーネス層）。
 
-## 1. 骨格（正本ルートに作る）
+## 1. 骨格（配置先は運用者の任意）
 
-KB の正本はローカルの KB ルート（`~/okf-kb/<slug>/`）に置く。Drive はミラー・共有・連携用であり、Drive 側で編集してもミラー同期で上書きされる。
+ストレージと同期は分離する。KB の配置先（ローカルディレクトリ、Git リポジトリ、共有ストレージ等）は運用者の任意であり、このスキルは特定の配置を必須にしない。ただし `okf validate` 等の読み書き・検証は低遅延なローカル作業ディレクトリ上で行い、リモート同期やミラー配布（rclone / Git push / CI デプロイ等）は任意のハーネス層の責務とする。
 
-1. 正本ルートに `<slug>/` を作る。ミラー同期の対象に加えるのは骨格と種が揃ってからでよい。
+> 運用構成の一例（Reference Architecture）: ローカルに正本を置き、クラウドドライブへ一方向ミラーする形。ミラー側の編集は正本へ戻らない、と宣言しておくと競合が起きない。
+
+1. 選んだ配置先に `<slug>/` を作る。同期・配布の対象に加えるのは骨格と種が揃ってからでよい。
 2. `okf init <dir>` で index／log／エージェントガイドを生成する。生成されるルート `index.md` の frontmatter には `okf_version: "0.3"` と `license: Apache-2.0` を宣言する（`title` / `description` も必要に応じて設定）。
 3. プロファイルに従い `concepts/` と証跡の置き場（`evidence/` 配下の構成、共有キャッシュ型かどうか）を用意する。証跡運用は KB の型で決まる（kb-audit の証跡節と `okf-design-conventions` §3・§7）。
 
@@ -34,24 +36,24 @@ KB の正本はローカルの KB ルート（`~/okf-kb/<slug>/`）に置く。D
 
 新しいドメインの KB は `kb-batch-discipline` の **Stage 1: Full Verification** で種を入れる：staging で起草し（ノートの `sources:` には OKF v0.3 エントリ形式 `id` / `resource` / `x-okfkb-*` と `generated: {by, at}` を使用）、トピック外ノードを除き、ゲート全緑（validate／index --check／links）を確認し、全ノートを出典と照合してから本番へ merge する。昇格後の運用は通常の成長ループ（kb-intake → 構築 → kb-audit）に移る。
 
-## 3. 配線チェックリスト
+## 3. 配線チェックリスト（外部ハーネス連携ポイント、任意）
 
-新 KB を既存の仕組みが拾えるよう、次をすべて行う（1つでも欠けると、その経路から KB が見えなくなる）。
+新 KB を運用者の既存の仕組みが拾えるよう、該当する連携ポイントへ登録する。実ファイル名やジョブ名は運用者側のハーネスのものであり、ここでは契約だけを定める：
 
-1. **Hermes 同期**: `services/okf-mcp/sync_okf.sh` の `KBS` に slug を追加する（本番コピーと staging の読み取り同期の対象になる）。
-2. **カタログ**: 同 `gen_catalog.py` の `KBS` に slug を追加し、カタログを再生成する（読み取り側エージェントはカタログ経由で KB を認識する）。
-3. **キュー変換**: ハーネス側 `proposal_to_unit.py` の `KB_PREFIX` に接頭辞（例: `semi`／`ai`／`ops` と重ならない短い接頭辞）を追加する。
-4. **ビューア更新**: ハーネス側 `dashboard/refresh_all.sh` の export 対象と合本の順序に slug を追加する（export のソースは本番コピー。staging は未昇格分を含むので使わない）。
-5. **ダッシュボード配布**（§0 で対象と決めた場合のみ）: 配布用ミラーに `dashboard/<slug>/` を用意し、ビューアで単独HTMLを生成できる状態にする。
+1. **読み取り同期**: 読み取り側（MCP サーバ等）が参照するコピーへ新 KB が同期されること。本番と staging の区別がある場合は、未昇格分を含む staging を配布・公開のソースにしない。
+2. **カタログ登録**: 読み取り側エージェントが KB 一覧を引くカタログに slug と説明が載ること。
+3. **キュー投入マッピング**: 候補・ユニット変換が新 KB を対象にできること（接頭辞等の命名が既存 KB と重ならないこと）。
+4. **ビューア再生成**: export 対象と表示順に slug が入り、件数が正本と一致すること。
+5. **配布**（§0 で対象と決めた場合のみ）: 配布先で単独HTML／export JSON を生成できる状態にすること。
 6. **MCP**: okf-mcp は同期済みコピーをそのまま読むため、ツール側の追加作業はない。
 
 ## 4. 疎通確認
 
 - 本番 KB で validate／index --check／links が通る。
-- ビューアの合本 export に新しい KB が入り、件数が一致する。
+- ビューア／export に新しい KB が入り、件数が一致する（配布する場合）。
 - 読み取り側エージェントがカタログと MCP 経由で新しい KB を読める。
 - 試験 unit を1件キューに流し、staging 構築→監査→昇格の経路が通る（種の投入と兼ねてもよい）。
 
 ## 5. 記録
 
-作成を運用記録 KB に記録する：slug、形／プロファイル、フレーム決定者と日付、種の規模、配布対象かどうか。以後の変更もそこへ追記する。
+作成を運用記録（運用記録 KB や records/ 等、運用者の定める場所）に記録する：slug、形／プロファイル、フレーム決定者と日付、種の規模、配布対象かどうか。以後の変更もそこへ追記する。

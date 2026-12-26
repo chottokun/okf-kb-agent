@@ -23,7 +23,7 @@ trigger_conditions:
 
 Use this skill whenever selecting next-batch concept candidates or running, supervising, and auditing a multi-concept knowledge collection batch (EPO patents, Crossref/arXiv papers, or web primary sources) across an OKF wiki.
 
-For paper-centric KBs (papers as the primary sources, e.g. `kb-ai-research`), also apply the **Paper-Centric Batch Profile** section below; it operationalizes the Phase-2 paper target in `## Closing with Evidence` for that KB type.
+For paper-centric KBs (papers as the primary sources), also apply the **Paper-Centric Batch Profile** section below; it operationalizes the Phase-2 paper target in `## Closing with Evidence` for that KB type.
 
 This skill governs **candidate selection, batch orchestration, progress accounting, closing gates, reflection handoff, and staged delegation**. Delegate low-level mechanics to existing skills instead of duplicating them:
 - Note structure, frontmatter, `[P1]`–`[P9]` provenance rules, and indexing → `.agents/skills/okf-wiki/SKILL.md`
@@ -114,7 +114,7 @@ A batch — or an individual concept within it — closes as `done` **only with 
 
 ## Paper-Centric Batch Profile
 
-For paper-centric KBs (e.g. `kb-ai-research`), this profile operationalizes the Phase-2 paper target. The full profile text is the reference file `.agents/skills/kb-batch-discipline/references/paper-centric-profile.md` in this skill folder - required reading before running such a batch. The essentials:
+For paper-centric KBs, this profile operationalizes the Phase-2 paper target. The full profile text is the reference file `.agents/skills/kb-batch-discipline/references/paper-centric-profile.md` in this skill folder - required reading before running such a batch. The essentials:
 
 - **Composition**: 3 papers per concept (1 defining original + 2 follow-up / rival / application); web sources only from official repositories / official technical blogs (guideline 0-2). Never pad a concept with unrelated papers to reach the count.
 - **Two-stage grounding**: the abstract confirms identity and adoption (stage 1); the full text grounds 手法 / 結果 / 限界と前提 (stage 2), acquired via route A (arXiv HTML/PDF), route B (proceedings as a web source with `x-okfkb-retrieved`), or route C (official repos/docs, release/commit pinned when a claim depends on it). Numbers are written only with their conditions (model / hardware / dataset / baseline); a number without conditions is a de-facto `[P4]` violation.
@@ -158,7 +158,7 @@ When a batch discovers a reusable workflow rule or failure guard that should be 
 
 ## Staged Delegation & Audit Protocol
 
-Delegation between the **Orchestrator/Reviewer** (e.g. Shana) and the **Batch Worker** (e.g. OpenCode) progresses through three stages. The evidence and reflection rules in `## Closing with Evidence (No Silent Drops)` and `## Reflection & Cross-Batch Handoff` are the precondition for every stage.
+Delegation between the **Orchestrator/Reviewer** and the **Batch Worker** (whichever agents the operator assigns to those roles) progresses through three stages. The evidence and reflection rules in `## Closing with Evidence (No Silent Drops)` and `## Reflection & Cross-Batch Handoff` are the precondition for every stage.
 
 | Stage | When Used | Worker Responsibility | Reviewer / Orchestrator Verification |
 | :--- | :--- | :--- | :--- |

@@ -81,7 +81,7 @@ class RunBatchWrapperTests(unittest.TestCase):
         )
         res = self.run_wrapper(
             "--work-dir", str(self.work_dir),
-            "--opencode-bin", str(fake_oc),
+            "--opencode-bin", str(fake_oc), "--model", "test-model",
             "--poll-interval", "1",
         )
         self.assertEqual(res.returncode, 0, msg=res.stderr)
@@ -105,7 +105,7 @@ class RunBatchWrapperTests(unittest.TestCase):
         )
         res = self.run_wrapper(
             "--work-dir", str(self.work_dir),
-            "--opencode-bin", str(fake_oc),
+            "--opencode-bin", str(fake_oc), "--model", "test-model",
         )
         self.assertEqual(res.returncode, 42)
         self.assertFalse(marker.exists(), "batch command must not run on probe failure")
@@ -123,7 +123,7 @@ class RunBatchWrapperTests(unittest.TestCase):
         )
         res = self.run_wrapper(
             "--work-dir", str(self.work_dir),
-            "--opencode-bin", str(fake_oc),
+            "--opencode-bin", str(fake_oc), "--model", "test-model",
         )
         self.assertEqual(res.returncode, 42)
         log = (self.work_dir / "run.log").read_text(encoding="utf-8")

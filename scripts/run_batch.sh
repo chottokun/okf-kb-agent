@@ -8,7 +8,7 @@ REPO_DIR="${RUN_BATCH_REPO_DIR:-.}"
 LOG="${RUN_BATCH_LOG:-}"
 PROMPT_FILE="${RUN_BATCH_PROMPT_FILE:-}"
 OPENCODE_BIN="${OPENCODE_BIN:-opencode}"
-MODEL="${RUN_BATCH_MODEL:-opencode/deepseek-v4.1-flash-free}"
+MODEL="${RUN_BATCH_MODEL:-}"
 PROBE_CMD="${RUN_BATCH_PROBE_CMD:-}"
 NO_PROBE="${RUN_BATCH_NO_PROBE:-0}"
 PROBE_TIMEOUT="${RUN_BATCH_PROBE_TIMEOUT:-180}"
@@ -26,7 +26,7 @@ Options:
   --log <path>            Run log path (default: <work-dir>/run.log)
   --prompt-file <path>    Prompt file for default opencode command
   --opencode-bin <bin>    OpenCode binary name/path (default: opencode)
-  --model <id>            Model identifier (default: opencode/deepseek-v4.1-flash-free)
+  --model <id>            Model identifier (required for the default agent command; or $RUN_BATCH_MODEL)
   --probe-cmd <cmd>       Custom shell command for preflight probe
   --no-probe              Skip preflight quota probe
   --probe-timeout <sec>   Preflight probe timeout in seconds (default: 180)
@@ -125,6 +125,11 @@ if [ ${#CUSTOM_CMD[@]} -eq 0 ] && [ -z "$PROMPT_FILE" ] && [ -n "$WORK_DIR" ]; t
   else
     PROMPT_FILE="$WORK_DIR/prompt.txt"
   fi
+fi
+
+if [ ${#CUSTOM_CMD[@]} -eq 0 ] && [ -z "$MODEL" ]; then
+  echo "error: specify --model or RUN_BATCH_MODEL for the default agent command" >&2
+  exit 2
 fi
 
 if [ ${#CUSTOM_CMD[@]} -eq 0 ]; then

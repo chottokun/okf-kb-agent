@@ -2,7 +2,7 @@
 
 Companion reference of the **KB Batch Collection Discipline** skill (`.agents/skills/kb-batch-discipline/SKILL.md`, which carries the operative summary of this profile). Read this full text before running a paper-centric batch.
 
-Applies to batches whose primary sources are papers (peer-reviewed or preprint) for a paper-centric KB (e.g. `kb-ai-research`). This profile operationalizes the generic Phase-2 paper target for such KBs; candidate selection still follows `## Candidate Selection & Proposal` in the parent SKILL.md, and settled conventions (evidence layout, tag tiers, version grounding, cross-KB references, gate forms) live in `.agents/skills/okf-design-conventions/SKILL.md` and are referenced here, not restated.
+Applies to batches whose primary sources are papers (peer-reviewed or preprint) for a paper-centric KB. This profile operationalizes the generic Phase-2 paper target for such KBs; candidate selection still follows `## Candidate Selection & Proposal` in the parent SKILL.md, and settled conventions (evidence layout, tag tiers, version grounding, cross-KB references, gate forms) live in `.agents/skills/okf-design-conventions/SKILL.md` and are referenced here, not restated.
 
 ### Source Composition per Concept
 
@@ -33,7 +33,7 @@ Grounding is split in two stages. **The abstract confirms identity; the full tex
 | 限界と前提 | No | Mandatory (from the authors' own text) |
 
 - Numbers come from the full text in principle. A number that appears only in the abstract may be used exceptionally, and the note text must then state explicitly that the number is abstract-sourced.
-- Every note declares its grounding depth and route in 履歴メモ (e.g. "全文 (arXiv v3) に接地", "要旨のみに接地"). A declared abstract-only grounding is not by itself a demotion (the kb-ai-research prototype notes are declared abstract-only). A mismatch between the declaration and the actual grounding is the heaviest audit return reason.
+- Every note declares its grounding depth and route in 履歴メモ (e.g. "全文 (arXiv v3) に接地", "要旨のみに接地"). A declared abstract-only grounding is not by itself a demotion. A mismatch between the declaration and the actual grounding is the heaviest audit return reason.
 
 ### Numeric Grounding Discipline
 
@@ -47,7 +47,7 @@ Grounding is split in two stages. **The abstract confirms identity; the full tex
 - Body: 7 sections - 問い / 主張 / 手法 / 結果 / 限界と前提 / 関連概念 / 履歴メモ. The 結果 section carries mandatory condition fields for every number (paired with the Numeric Grounding Discipline above).
 - Frontmatter (OKF v0.3): entry-form `sources:` (`id`, `resource`, optional `title`, `x-okfkb-kind`, `x-okfkb-issued`, `x-okfkb-retrieved`, `x-okfkb-via`, `x-okfkb-genre`, other attributes as `x-okfkb-*`; prefix `x-okfkb-` is fixed); builders record `generated: {by, at}`; audit/verification appends `verified: [{by, at}]`; trust tiers are computed by consumers, never stored.
 - `basis`: `external` by default; `mixed` when the author's own synthesis, comparison, or experiment notes materially enter the note (declare this in 履歴メモ).
-- Strand tags: exactly one primary Tier A `strand/` tag per note (okf-design-conventions section 4; in `kb-ai-research`: `strand/inference-serving`, `strand/agents`, `strand/bert-applications`; slash separator, never colons, dots become hyphens, case preserved, no spaces). Secondary strand tags may be added; aggregation is by the primary tag.
+- Strand tags: exactly one primary Tier A `strand/` tag per note (okf-design-conventions section 4; e.g. `strand/inference-serving`, `strand/agents`; slash separator, never colons, dots become hyphens, case preserved, no spaces). Secondary strand tags may be added; aggregation is by the primary tag.
 - Declare the grounding route (A/B/C) and depth in 履歴メモ (see Two-Stage Grounding).
 - References to other KBs' concepts are by slug mention only, never relative links (okf-design-conventions section 6).
 
@@ -63,7 +63,7 @@ Grounding is split in two stages. **The abstract confirms identity; the full tex
 - Gate invocation form: okf-design-conventions section 7 (paper-centric row) - `okf validate` with `--check-evidence` always receives the KB's own `--evidence-dir <wiki>/evidence` explicitly.
 - Direct `verify-source` output into the KB's own evidence dir with `--cache-dir <wiki>/evidence`, so snapshots land in the layout `check-evidence` scans (`evidence/arxiv/`, `evidence/snapshots/`).
 - Pass criteria for this profile: `referenced` equals the number of distinct arXiv snapshots appearing across all notes' `sources:`; `missing` is 0; orphans are allowed only with an `orphan_reason`.
-- Full-text snapshots (route A reading copies): if the tool's arXiv resolution covers them, count them the same way; if they fall outside the tool's scope, sample-verify their sidecar sha256 independently at audit time (kb-shana-ops precedent) and record in the audit record which of the two regimes applied. Never write a number whose full-text snapshot is not retained.
+- Full-text snapshots (route A reading copies): if the tool's arXiv resolution covers them, count them the same way; if they fall outside the tool's scope, sample-verify their sidecar sha256 independently at audit time and record in the audit record which of the two regimes applied. Never write a number whose full-text snapshot is not retained.
 - Route B / C web evidence follows the standard snapshot + `.meta.json` handling in source-verify and is covered by `check-evidence` as usual.
 - At batch preflight, confirm the tool's current evidence behaviour (sidecar format, resolution rules, count semantics) against okf-design-conventions sections 3 and 7; where the tool's settled spec differs from this profile, the tool spec wins and the discrepancy is recorded in the batch report.
 

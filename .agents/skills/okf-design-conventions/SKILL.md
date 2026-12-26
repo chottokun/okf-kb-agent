@@ -17,8 +17,8 @@ trigger_conditions:
 
 ## Purpose & Scope
 
-These conventions were decided and measured on 2026-11-12–13 across the
-semiconductor KB, kb-shana-ops, PR #19 and PR #20. Read this skill before
+These conventions were decided and measured across several production
+knowledge bases of different profiles. Read this skill before
 designing a new KB, adding a controlled value (basis, source kind, Tier A tag),
 placing evidence, or running closing gates. The conventions state where
 judgement lives; they do not replace the workflow skills (okf-wiki for note
@@ -28,8 +28,8 @@ snapshots).
 ## 1. Controlled Value Domains (basis, source kinds)
 
 - `basis` and source `kind` are contract fields. ADDING a value deliberately is
-  legitimate extension (basis `ops-record`, PR #19; source kind `ops-record`,
-  PR #20). Spelling drift across notes is never tolerated.
+  legitimate extension (for example basis `ops-record` and source kind
+  `ops-record`). Spelling drift across notes is never tolerated.
 - Tools report unknown values as facts: unknown basis → `[P9]` warning,
   unknown source kind → `[P7]` warning. Whether an unknown value fails a run is
   the CALLER's decision (`--strict-provenance` escalates P9; candidate-check
@@ -44,11 +44,11 @@ snapshots).
 - **House format is OKF v0.3**:
   - Root `index.md` declares `okf_version: "0.3"` and bundle `license: Apache-2.0`.
   - `sources` are entry mappings with fixed key order for stable diffs: `id`, `resource`, optional `title`, and extension keys (`x-okfkb-kind`, `x-okfkb-issued`, `x-okfkb-retrieved`, `x-okfkb-via`, `x-okfkb-genre`, and any other attributes as `x-okfkb-*`).
-  - **Standing decision (2026-11-28)**: the extension key prefix `x-okfkb-` (producer `okf-kb-agent`) is **FIXED** and must never change.
+  - **Standing decision**: the extension key prefix `x-okfkb-` (producer `okf-kb-agent`) is **FIXED** and must never change.
   - `id` derivation: lowercase and sanitize non-`[a-z0-9._-]` runs to `-` (strip leading/trailing `-`); `preprint` arXiv → `arxiv-<id>`, `paper` DOI → `doi-<doi>`, `patent-*` → `patent-<subkind>-<pub>` (always include subkind), web → `web-<host-path-slug>` (append `sha256[:8]` of full URL if query present or slug > 48 chars), `ops-record`/`local-file` → `snapshot` value or slug; append `-2`, `-3` on intra-note collision.
 - **Provenance & verification (`generated` / `verified`)**:
-  - Builders record `generated: {by, at}` (e.g. `okf-glm-runner/1`).
-  - Verification is an events list `verified: [{by, at}]` (e.g. `process:okf-morning-audit`, `human:chottokun`).
+  - Builders record `generated: {by, at}` (e.g. `my-builder/1`).
+  - Verification is an events list `verified: [{by, at}]` (e.g. `process:<audit-job>`, `human:<actor>`).
   - Trust tiers are computed by consumers from `verified` and `generated`, **never stored** in notes.
   - Legacy `verified_at` survives only as `x-okfkb-verified-at` after conversion when unbacked by an audit record.
 - **Freshness**:
@@ -67,13 +67,15 @@ snapshots).
   error. Use `.txt`.
 - `check-evidence` must ALWAYS receive the target KB's `--evidence-dir`
   explicitly. Without it, the tool defaults to `data/external/source_verify`
-  relative to the CWD and silently audits the wrong cache — measured failure in
-  the kb-shana-ops main-batch audit (2026-11-13): all ops-record sources
-  reported `[E1]` missing against the semiconductor cache.
-- Exception by design: the semiconductor KB's web snapshots live in the shared
-  repo cache `data/external/source_verify`; run its gates from the repository
-  root (or pass that path explicitly). Ops-record and paper-centric KBs use
-  their KB-internal `evidence/`.
+  relative to the CWD and silently audits the wrong cache — a measured
+  failure mode in which every ops-record source reported `[E1]` missing
+  against another KB's cache.
+- Evidence placement patterns (choose per KB, record the choice):
+  - **(A) KB-internal (recommended default)**: snapshots live in
+    `<wiki>/evidence/`; the KB is self-contained and portable.
+  - **(B) Shared cache**: several KBs share one cache directory (for
+    example `data/external/source_verify`); every gate invocation must pass
+    that path explicitly via `--evidence-dir`.
 
 ## 4. Two-Tier Tags & Tag Normalization
 
@@ -81,9 +83,9 @@ snapshots).
   carrying synonym / ownership / aggregation meaning — manual synonym-group
   words, title-derived abbreviations and formal variants, the concept slug
   itself, explicit `tier_a_tags`, and namespaced classification tags such as
-  `strand/<name>` in kb-ai-research.
+  `strand/<name>` in a paper-centric KB.
 - Tier B: free descriptive tags; variation is acceptable. **Avoid standalone generic category words** (e.g. `エージェント`, `検索`, `推論` in Japanese/bi-gram-indexed KBs) because tags receive high field weight (15 pts per matched token/bi-gram) and generic tags can hijack Top-1 search rankings from existing sibling concepts; prefer specific method, system, or mechanism names instead.
-- **Tag normalization rule (owner decision 2026-11-28)**:
+- **Tag normalization rule**:
   - Namespace separator is `/` — colons (`:`) are not used in tags (`strand:agents` → `strand/agents`).
   - Dots (`.`) in tags become hyphens (`-`) (`DeepSeek-V3.2` → `DeepSeek-V3-2`).
   - Letter case of names is preserved; no spaces.
@@ -111,17 +113,18 @@ snapshots).
 
 ## 7. Gate Invocation Quick Reference
 
-| KB type | validate with evidence | index |
+| Evidence pattern | validate with evidence | index |
 | :--- | :--- | :--- |
-| Patent-type, shared web cache (semiconductor) | `uv run okf validate <wiki> --strict-provenance --check-evidence` from repo root (default evidence dir `data/external/source_verify`); synonyms eval: `uv run okf eval-synonyms <wiki> --json` | `uv run okf index <wiki>` then `uv run okf index <wiki> --check` |
-| Ops-record type (kb-shana-ops) | `uv run okf validate <wiki> --strict-provenance --check-evidence --evidence-dir <wiki>/evidence` (ops-record sources resolve into `<wiki>/evidence/snapshots/` and are sha256-verified as `[E1]`) | same |
-| Paper-centric type (kb-ai-research) | Same explicit `--evidence-dir <wiki>/evidence` form; `verify-source` outputs are directed into the KB's own evidence dir | same |
+| (A) KB-internal `evidence/` | `uv run okf validate <wiki> --strict-provenance --check-evidence --evidence-dir <wiki>/evidence` (ops-record sources resolve into `<wiki>/evidence/snapshots/` and are sha256-verified as `[E1]`; `verify-source` outputs are directed into the KB's own evidence dir) | `uv run okf index <wiki>` then `uv run okf index <wiki> --check` |
+| (B) Shared cache | `uv run okf validate <wiki> --strict-provenance --check-evidence --evidence-dir <shared-cache-dir>` with the shared path spelled out on every invocation | same |
 
 - Pass criteria (all types): validate exits 0 with 0 errors and 0 unexplained
   orphans; `index --check` exits 0.
-- Run gates against the canonical local KB root, not a cloud-drive mirror
-  mount (cold validate takes ~100–350 s over a mount vs <1 s local; if a
-  mount must be used, run detached and poll the log).
+- Run gates on a low-latency local working directory, not over a
+  cloud-drive mirror mount (cold validate over such a mount has been
+  measured at ~100–350 s vs <1 s local; if a mount must be used, run
+  detached and poll the log). Storage location is the operator's choice;
+  sync/mirroring is an optional harness-layer concern.
 
 ## 8. Skill File Layout (SKILL.md summary, detail in references/)
 
@@ -135,7 +138,7 @@ snapshots).
   the detail to `references/` instead.
 - Files under `references/` / `templates/` are not skills: skill discovery
   reads SKILL.md files only, so the split never changes the skill count
-  (first applied: the paper-centric profile of kb-batch-discipline, PR #24).
+  (for example the paper-centric profile of kb-batch-discipline).
 
 ## 9. Reading Skill and Reference Files by Exact Path
 
@@ -153,4 +156,4 @@ snapshots).
 uv run okf skills . --check --json
 ```
 
-(expect `"ok": true`; this skill raises the count to 7.)
+(expect `"ok": true`.)

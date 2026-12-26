@@ -51,12 +51,12 @@
   * なお、上記（`*` ワイルドカード・Typo 救済・活用形正規化・加算的スコア内訳 `breakdown`）の正本実装は Pattern A（`LocalSearchBackend`）であり、Pattern B（`SQLiteSearchBackend`）は SQLite FTS5 `bm25()` を用いた補助インデックスとして位置づける（明示的 `AND`/`OR` 演算子と `include_admin`/`doc_type`/`scope` フィルタは共通でサポートし、未指定時は暗黙 `OR` マッチング、スコア `breakdown` やワイルドカード・Typo 救済は対象外。`SQLiteSearchBackend.search()` の docstring でも明記）。
 
 ### 2.2 評価プローブの置き場と経緯
-* **プローブの置き場**: 各 KB の直下に `eval_queries.json` を配置する（例: `kb-semiconductor-thermal/eval_queries.json`, `kb-ai-research/eval_queries.json`）。
+* **プローブの置き場**: 各 KB の直下に `eval_queries.json` を配置する（例: `<kb>/eval_queries.json`）。
 * **初期未達の経緯と改善プロセス**:
   * 初期のベースライン測定（12プローブ）では Top-1 25% / Top-3 33% と大幅に低迷していた。
   * 原因: 単純カウントによる長文有利、一致フィールドの軽視、英語トークンの完全一致依存。
   * PR #15（フィールド加重・スコープフィルタ）で Top-1 50% / Top-3 66.7% に改善。
-  * PR #16（Typo/活用形/演算子）により、KB#2 の 34 クエリ評価では **34/34 全件が対象概念を1位（Top-1 100%）** で通過する到達点に到達した。
+  * PR #16（Typo/活用形/演算子）により、ある paper-centric KB の 34 クエリ評価では **34/34 全件が対象概念を1位（Top-1 100%）** で通過する到達点に到達した。
 
 ---
 
@@ -127,15 +127,15 @@
 * **到達性診断（実装済み）**: 孤立ノード、被参照 0 件（`zero_inbound`）、発リンク 0 件（`zero_outbound`）、弱連結成分、`--from <seed>` 起点からの到達不能ノートを事実として返す `okf links`（既定 `--no-admin`）を `okf-kb-agent` 本体へ実装済み。
 * **未リンク素テキスト検出（保留）**: 外部の作業用バッチランナー側で先に `LinkScan` の実装・運用実績を積み、全 KB 共通の読み取り専用機能（`okf links --unlinked` 等）として有用性が確定した段階で本流への昇格を判断する。
 
-### 4.4 KB ビューア向け JSON エクスポート（`scripts/export_kb_viewer_all.py` → `okf export` 正式化済み）
+### 4.4 KB ビューア向け JSON エクスポート（`okf export`）
 * **実装された正式仕様**: `okf export <dirs>... --out <file> [--label ...] [--cache-dir ...] [--format-version 1|2] [--scope all|concepts|patents] [--json]` として本体 CLI へ実装済み（既定 `format_version=2`）。
   * `concepts` は各フォルダ `index.md` のリンク出現順に並び、未掲載ノートはファイル名順で末尾に補完する。
   * `sources` 行の `genre=` 属性（未指定時は `kind` から `paper` / `patent` / `web` / `other` を自動解決）に基づき、`genre=paper` の出典を `papers[]` として第一級レコード化し、`concepts[].paper_ids`・`papers[].related_concepts` の双方向参照を出力する。
   * 決定論性とオフライン動作を保つため、書誌解決はローカルの `evidence/` とキャッシュディレクトリのみを参照し、未キャッシュやタイトル欠落の論文は最小レコード（`title: null`）＋ `warnings` として明示する。
-* **移行互換**: `format_version=1` および `--scope`（`all` / `concepts` / `patents`）により先行プロトタイプ（`scripts/export_kb_viewer_all.py`）との後方互換を維持している。
+* **移行互換**: `format_version=1` および `--scope`（`all` / `concepts` / `patents`）により旧形式との後方互換を維持している。
 
 ### 4.5 非重み付け近傍走査（`okf neighbors` / `okf_neighbors`）と `kb-search` スキル（実装済み）
-* **背景と根拠**: 検索レーン比較実験（`~/okf-growth/search-lanes/`）により、`kb-ai-research`（概念 43 / 有向リンク 220）や `kb-semiconductor-thermal`（概念 51 / 有向リンク 335）のような密なグラフでは 2 hop でほぼ KB 全体に届くことが実測された。また関係型プローブでは「点検索が掴んだ対比元アンカーの 1 hop 先に正解がある一方、構造順位だけでは 1 位を確定できない」ことが確認された。
+* **背景と根拠**: 検索レーン比較実験により、概念 43〜51 件・有向リンク 220〜335 件程度の密なグラフでは 2 hop でほぼ KB 全体に届くことが実測された。また関係型プローブでは「点検索が掴んだ対比元アンカーの 1 hop 先に正解がある一方、構造順位だけでは 1 位を確定できない」ことが確認された。
 * **道具と判断の分離**:
   * **道具の側（`okf neighbors` / MCP `okf_neighbors`）**: §1.2 の原則に従い、`hop 昇順 → 最短経路本数 降順 → 概念 ID 昇順` の純粋構造順のみで候補を返し、重みやスコアリングを焼かない。`hops`（既定 `1`、上限 `3`）と `top_n`（既定 `10`、上限 `50`）は呼び出し側の指定を切り詰めつつ `requested` / `effective` / `truncated_params` を返し、判断材料として到達 `path` と `link_contexts`（見出し・リンク行テキスト）を添付する。
   * **スキルの側（`.agents/skills/kb-search/SKILL.md`）**: 「アンカーを掴む → `hops=1` から近傍と経路を見る → `link_contexts` とノートを読んで判断する」反復作法、KB 密度を踏まえた `hops` / `top_n` 調整、アンカー不在やリンク未到達を `kb-intake` の成長候補へ接続する流れを規定する。
@@ -144,7 +144,7 @@
 
 ## 5. 外部記憶・監査記録の分離方針（Records Pointer）
 
-KB 本体および構築・監査記録の正本は、ツールリポジトリ（`okf-kb-agent`）内ではなく、KB ストレージ側に分離して管理する運用を推奨します。正本はローカルの KB ルートに置き、クラウドドライブ等はミラー・共有・連携用に留める形が現行です（ミラー側を編集しても正本には戻りません）。
+KB 本体および構築・監査記録は、ツールリポジトリ（`okf-kb-agent`）内ではなく、KB ストレージ側に分離して管理する運用を推奨します。配置先（ローカル、Git、共有ストレージ等）は運用者の任意で、検証は低遅延なローカル作業ディレクトリで行い、同期・ミラー配布は任意のハーネス層の責務とします。運用構成の一例として、ローカルに正本を置きクラウドドライブへ一方向ミラーする形があります（ミラー側を編集しても正本には戻りません）。
 
 * **構成方針**: KB 本体ディレクトリと同列の `records/` 等に、設計メモ・バッチ監査記録・評価結果を保存する。
 * **ファイル命名規則（推奨例）**:
