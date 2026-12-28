@@ -77,6 +77,7 @@ KNOWN_SOURCE_KINDS: tuple[str, ...] = (
     "manual",
     "ops-record",
     "local-file",
+    "computational-screening",
 )
 
 WEB_SOURCE_KINDS: tuple[str, ...] = (

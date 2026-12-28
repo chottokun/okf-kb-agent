@@ -21,6 +21,9 @@ semantic versioning.
 
 ### Added
 
+- `computational-screening` is a known source kind (P7 no longer warns on
+  it); it is not a web source kind, so P6 retrieved-date checks do not
+  apply to it.
 - `SECURITY.md`, `CONTRIBUTING.md`, issue/PR templates, and `.env.example`.
 
 ## [0.3.0] - 2026-12-26

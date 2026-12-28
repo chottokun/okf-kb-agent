@@ -615,6 +615,19 @@ class ConceptTests(unittest.TestCase):
             },
         )
 
+    def test_parse_source_entry_computational_screening(self):
+        self.assertIn("computational-screening", KNOWN_SOURCE_KINDS)
+        self.assertNotIn("computational-screening", WEB_SOURCE_KINDS)
+        entry = parse_source_entry(
+            "computational-screening:screening/run-1 issued=2026-10-18 retrieved=2026-12-18 via=repository"
+        )
+        self.assertEqual(entry.kind, "computational-screening")
+        self.assertEqual(entry.id, "screening/run-1")
+        self.assertEqual(
+            entry.attrs,
+            {"issued": "2026-10-18", "retrieved": "2026-12-18", "via": "repository"},
+        )
+
     def test_parse_source_entry_genre_and_resolve_default(self):
         self.assertIn("genre", SOURCE_ATTR_KEYS)
         self.assertEqual(GENRE_VALUES, ("paper", "patent", "web", "other"))

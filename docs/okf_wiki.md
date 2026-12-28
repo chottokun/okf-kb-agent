@@ -136,7 +136,7 @@ verified:                    # 検証イベント列（[{by, at}]）
     - 不変層: `patent-biblio`（特許書誌）, `patent-claims`（特許クレーム）, `paper`（査読論文）, `standard`（標準・規格）
     - 版管理層: `datasheet`（データシート）, `product-page`（製品ページ）, `patent-legal`（法的状態）
     - 揮発層（3年経過で P8 警告）: `press-release`（プレスリリース）, `news`（報道記事）, `preprint`（プレプリント）
-    - その他: `patent-family`（ファミリー情報・スタブ用）, `web`（一般Web）, `manual`（人手入力）, `ops-record`（内部記録）, `local-file`（ローカル素材）
+    - その他: `patent-family`（ファミリー情報・スタブ用）, `web`（一般Web）, `manual`（人手入力）, `ops-record`（内部記録）, `local-file`（ローカル素材）, `computational-screening`（計算スクリーニング結果）
     - Web 系（`datasheet`, `product-page`, `press-release`, `standard`, `news`, `web`, `manual`）は `x-okfkb-retrieved`（`YYYY-MM-DD`）が必須（P6）。`ops-record` は内部記録のため `x-okfkb-retrieved` は不要です。
 - **`generated` / `verified`**:
   - 構築者が `generated: {by, at}` を記録し、監査・検証時に `verified: [{by, at}]` へイベントを追記します。

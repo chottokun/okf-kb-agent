@@ -375,6 +375,21 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(p6_warnings, [])
         self.assertEqual(p7_warnings, [])
 
+    def test_provenance_computational_screening_source_no_p6_no_p7(self):
+        write(self.root, "index.md", "# Index\n")
+        write(self.root, "screening.md", node(
+            "type: Concept\n"
+            "basis: mixed\n"
+            "sources: ['computational-screening:screening/run-1 issued=2026-10-18 via=repository']\n",
+            "# Screening\n",
+        ))
+        report = validate_wiki(self.root)
+        self.assertTrue(report.ok)
+        p6_warnings = [w for w in report.warnings if "[P6]" in w]
+        p7_warnings = [w for w in report.warnings if "[P7]" in w]
+        self.assertEqual(p6_warnings, [])
+        self.assertEqual(p7_warnings, [])
+
     def test_provenance_p8_volatile_sources_age_check_with_injected_today(self):
         write(self.root, "index.md", "# Index\n")
         # volatile source >= 3 years (1095 days) old
