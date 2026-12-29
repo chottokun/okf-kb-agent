@@ -28,22 +28,23 @@ OKF v0.3 stores knowledge as plain Markdown + YAML frontmatter (`1 topic = 1 fil
 
 ### OKF Knowledge Base (`src/okf_kb_agent/wiki/`)
 
-- `src/okf_kb_agent/wiki/` — OKF v0.3 Markdown knowledge base (Pattern A in-memory; Pattern B SQLite-FTS5; optional Pattern C)
-- `src/okf_kb_agent/wiki/verify.py` — deterministic source verifier & snapshot grounding for `arXiv`, `DOI`, Web URLs, and local files (`okf verify-source`)
-- `src/okf_kb_agent/wiki/validate.py` — structure, strict YAML frontmatter parsing (invalid flow scalars are rejected), link resolution (including generated index pages), provenance (`--strict-provenance`), and evidence snapshot (`--check-evidence`) gates
+- `src/okf_kb_agent/wiki/` — OKF v0.3 Markdown knowledge base (Pattern A in-memory; Pattern B SQLite-FTS5; optional Pattern C). Large modules are split into focused internal `_*` submodules behind backward-compatible facades (`cli.py`, `validate.py`, `verify.py`, `model.py`, `search.py`, `tooling.py`).
+- `src/okf_kb_agent/wiki/verify.py` (with `_verify_types.py`, `_verify_parsers.py`, `_verify_ledgers.py`, `_verify_snapshots.py`) — deterministic source verifier & snapshot grounding for `arXiv`, `DOI`, Web URLs, and local files (`okf verify-source`)
+- `src/okf_kb_agent/wiki/validate.py` (with `_validate_provenance.py`, `_validate_evidence.py`) — structure, strict YAML frontmatter parsing (invalid flow scalars are rejected), link resolution (including generated index pages), provenance (`--strict-provenance`, `--fail-on <rule>`, opt-in `--stale-days N`), and evidence snapshot (`--check-evidence`) gates
 - `src/okf_kb_agent/wiki/candidate.py` — pre-flight duplicate, synonym, and tag-collision checker (`okf candidate-check`)
-- `src/okf_kb_agent/wiki/search.py` & `src/okf_kb_agent/wiki/graph.py` — classical keyword search (`AND`/`OR`/`*`, typo/inflection fallback, score breakdown), weighted traversal, unweighted BFS neighbor & link-context lookup (`okf neighbors`), and link reachability diagnostics (`okf links`)
+- `src/okf_kb_agent/wiki/search.py` (with `_search_scoring.py`) & `src/okf_kb_agent/wiki/graph.py` — classical keyword search (`AND`/`OR`/`*`, typo/inflection fallback, score breakdown), weighted traversal, unweighted BFS neighbor & link-context lookup (`okf neighbors`), and link reachability diagnostics (`okf links`)
 - `src/okf_kb_agent/wiki/claims.py` — deterministic numeric-claim extraction and seeded audit sampling (`okf claims`)
-- `src/okf_kb_agent/wiki/export.py` — offline multi-KB viewer JSON bundle exporter (`okf export`, format v2 with first-class `papers`, `concepts`, `patents`, `synonyms`)
-- `src/okf_kb_agent/wiki/tooling.py` — deterministic JSON tool contracts + path-bounded dispatcher
+- `src/okf_kb_agent/wiki/export.py` — offline multi-KB viewer JSON bundle exporter (`okf export`, format v2 covering all non-special sections with paginated `index*.md` ordering, v0.3 `generated`/`verified` fields, and first-class `papers`, `concepts`, `patents`, `synonyms`)
+- `src/okf_kb_agent/wiki/tooling.py` (with `_tooling_specs.py`) — deterministic JSON tool contracts + path-bounded dispatcher
 - `src/okf_kb_agent/wiki/mcp_server.py` & `src/okf_kb_agent/wiki/mcp_http.py` — MCP server (`okf-mcp`; stdio and loopback/Bearer-guarded HTTP/SSE transports)
 - `src/okf_kb_agent/wiki/embeddings.py` & `src/okf_kb_agent/wiki/qdrant_backend.py` — optional Pattern C HTTP / Gemma embedding and Qdrant REST adapters
 - `src/okf_kb_agent/wiki/synonyms.py` — bounded query expansion + synonym evaluation (`sync-synonyms`, `eval-synonyms`)
 - `src/okf_kb_agent/wiki/evolution.py` — deterministic `EvolutionLoop` + non-destructive skill proposals (`okf evolve`)
+- `src/okf_kb_agent/wiki/cli.py` (with `_cli_scaffold.py`, `_cli_commands.py`, `_cli_commands_core.py`, `_cli_commands_ops.py`) & `src/okf_kb_agent/wiki/model.py` (with `_model_sources.py`) — lazy-loading CLI entrypoint and core data model
 
 ### Patent Clients (`src/okf_kb_agent/`)
 
-- `src/okf_kb_agent/epo.py` — EPO OPS v3.2 + EPS client and CLI (`epo`; stdlib-only)
+- `src/okf_kb_agent/epo.py` (with `_epo_parsers.py`, `_epo_eps.py`) — EPO OPS v3.2 + EPS client and CLI (`epo`; stdlib-only)
 - `src/okf_kb_agent/uspto.py` — USPTO Open Data Portal client and CLI (`uspto`; stdlib-only)
 - `src/okf_kb_agent/uspto_bulk.py` — USPTO bulk product / grant XML downloader & parser
 
@@ -103,7 +104,8 @@ Building and operating an OKF knowledge base with papers, web pages, local files
 
 ```bash
 # 1. Setup & offline verification
-uv sync                                          # creates .venv from pyproject.toml
+uv sync --group dev                              # runtime has zero dependencies; ruff is dev-only
+uv run ruff check src tests scripts              # lint check (E/F/W/B)
 uv run python -m unittest discover -s tests -v   # offline unit test suite
 uv run python scripts/release_smoke.py           # offline CLI & MCP release smoke
 

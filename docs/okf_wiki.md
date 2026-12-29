@@ -359,9 +359,9 @@ uv run okf neighbors mywiki paged-attention --hops 2 --direction both --top-n 20
 ### 証跡整合チェック（--check-evidence）
 
 `--check-evidence` を指定すると、各ノートの `sources:` に記載された URL 出典（`web:`, `datasheet:` 等）、内部記録・ローカル素材出典（`ops-record:`, `local-file:`）、および arXiv 出典（`preprint:arXiv:<id>` 等）に対応する証跡ファイル（`.meta.json` および生本体ファイル）の実在と整合性を検査します。また、未参照スナップショット（孤立）の理由記録状況や墓石（`tombstones`）を監査します。
-保存先ディレクトリを既定（`data/external/source_verify`）から変更する場合は `--evidence-dir <dir>` で上書きします。
+`--evidence-dir` を省略すると、`<wiki>/evidence` が存在する場合はそれを優先し、存在しない場合のみ既定の `data/external/source_verify` を参照します。共有キャッシュ型 KB などでは `--evidence-dir <dir>` で明示上書きできます。
 
-- **URL 出典**: URL からスナップショットキー（`.meta.json` / 本体）を導出し、実在・墓石・本体有無を検査します。
+- **URL 出典**: URL からスナップショットキー（`.meta.json` / 本体）を導出し、実在・墓石・本体有無に加えて `.meta.json` の `sha256` と本体ファイルの SHA-256 ハッシュ一致を検査します（欠落は `missing_sha256`、不一致は `sha256_mismatch` として `E1`）。
 - **内部記録・ローカル素材（`ops-record` / `local-file`）**: 文法 `<kind>:<id> snapshot=<key>` の `snapshot=<key>` 属性から直接 `snapshots/<key>.meta.json` および本体ファイルを解決します（キー内の空文字、`/`、`\`、`..` 等のパス巡回は `invalid_snapshot_key` として `E1`）。さらに `.meta.json` 内の `sha256` フィールドの存在と、本体ファイル（複数ある場合はいずれか1つ）の SHA-256 ハッシュ一致を機械検証します（欠落は `missing_sha256`、不一致は `sha256_mismatch` として `E1`）。
 - **arXiv 出典**: `<evidence-dir>/arxiv/<safe_id>.xml` とサイドカー `<safe_id>.meta.json` を検査します。両方存在する場合は SHA-256 ハッシュ一致を検証します（不一致・ハッシュ欠落・墓石参照は `E1`）。本体 XML のみ存在しサイドカーが未作成のレガシー証跡は `legacy_no_metadata` として `E4` 警告を出し、`unverifiable` に計上します（破損ではないため `--strict-provenance` でもエラー昇格しません）。本体・メタデータ双方が欠落している場合、またはメタデータのみ存在し本体が欠落している場合は `E1` となります。`okf verify-source` を再実行することでレガシー証跡にサイドカーを補完できます。
 
@@ -817,8 +817,10 @@ uv run okf verify-source "https://example.com/unadopted.html" \
 - **ローカルファイル (`--file`)**: ネットワーク通信を行わず、指定ファイルの SHA-256 を計算し `snapshots/local_<sha256[:16]>.<ext>` へ保全コピー・テキスト抽出・`.meta.json` 生成を行う。JSON 出力の主契約は `okf_source_entry`（v0.3 エントリ形式: `id`, `resource`, `x-okfkb-kind: local-file`, `x-okfkb-retrieved`, `x-okfkb-via: local-file`, `x-okfkb-snapshot: local_<sha256[:16]>`, `--issued` 指定時は `x-okfkb-issued`）であり、レガシー文字列形式 `okf_source` も互換のため併記される。これは「受け取ったバイト列の同一性」を保全・検査する機構であり、ファイル出所の真偽は保証しない。同一内容・別ファイル名の素材を取り込んだ場合は内容ハッシュにより同じスナップショットを共有し、`.meta.json` の `original_filename` には最初に取り込んだファイル名が保持される。また `.md` 素材は `okf validate` が概念ノートとして誤パースするのを防ぐため `.txt` 拡張子で保存される。
 
 ### 終了コード契約
-- `0` (`verified`): 実在確認および期待条件（`--expect-*`, `--check-claim`）の照合成功。`okf_source_entry`（v0.3 主契約）および `okf_source`（レガシー文字列）を生成。
-- `1` (`not_found` / `mismatch` / `unverified`): 出典不在、書誌不一致、ペイウォール（HTTP 403）、または主張文字列の不一致。
+- `0` (`verified`): 実在確認および期待条件（`--expect-*`, `--check-claim`）の照合成功。`okf_source_entry`（v0.3 主契約）および `okf_source`（レガシー文字列）を生成。出典の実在確認のみか主張照合まで実施したかは `checks.claims_checked`（`--check-claim` 指定有無）および `checks.content_available`（抽出テキスト／アブストラクトの有無）で判別できます。
+- `1` (`not_found` / `mismatch` / `unverified`):
+  - コンテンツ失敗（`not_found` / `mismatch`）: 出典不在、書誌不一致、撤回済み、または `--check-claim` の主張文字列不一致。
+  - アクセス・環境失敗（`unverified`）: ペイウォール（HTTP 401/403）、または PDF テキスト抽出依存（`pypdf`）欠落により主張照合できない状態。
 - `2` (`error`): 引数不正、API 障害、HTTP 429 リトライ超過、オフライン時のキャッシュミス。
 
 ### 機構とポリシーの分離
@@ -833,7 +835,7 @@ Workflow / Gotcha / Synergistic / 制約付き Gotcha を加えた実例です�
 付けてあります。
 
 ```bash
-uv run okf stats examples/wiki          # 34 concepts / 69 links / Pattern A
+uv run okf stats examples/wiki          # 36 concepts / Pattern A
 uv run okf validate examples/wiki
 uv run okf traverse examples/wiki workflows/fe-amorphous-screening --depth 2
 uv run okf traverse examples/wiki workflows/fe-amorphous-screening --scope gotchas

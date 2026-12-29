@@ -9,6 +9,7 @@ EvolutionLoop.
 A release candidate is ready only when all gates below pass.
 
 - [ ] `git status --short` is clean before the release commit.
+- [ ] `uv run ruff check src tests scripts` passes with zero issues.
 - [ ] Unit tests pass on Python 3.12, 3.13 and 3.14.
 - [ ] The demo wiki validates and its generated indexes are current.
 - [ ] Skill discovery validates the repository skills.
@@ -32,10 +33,12 @@ A release candidate is ready only when all gates below pass.
 Run from the repository root:
 
 ```bash
-uv sync --locked
+uv sync --locked --group dev
+uv run ruff check src tests scripts
 uv run python -W error::ResourceWarning -m unittest discover -s tests -q
-uv run okf validate examples/wiki
+uv run okf validate examples/wiki --strict-provenance
 uv run okf index examples/wiki --check
+uv run okf export examples/wiki --out /tmp/okf-export.json --json
 uv run okf skills . --skills-dir .agents/skills --check --json
 uv run python -m compileall -q src tests scripts
 uv run python scripts/release_smoke.py
@@ -88,9 +91,10 @@ The GitHub Actions workflow in `.github/workflows/ci.yml` runs:
 
 - unit tests on Python 3.12, 3.13 and 3.14
 - `ResourceWarning` treated as an error to catch leaked handles
-- demo validation and index freshness
+- demo validation (`--strict-provenance`) and index freshness
+- `okf export` smoke parity against `okf stats --json`
 - skill validation
-- bytecode compilation
+- `ruff` linting (dev-only; runtime stays zero-dependency) and bytecode compilation
 - the offline release smoke test
 - wheel/sdist build and forbidden-path checks
 - the tracked-secret/external-data and public-release guard

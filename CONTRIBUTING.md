@@ -20,6 +20,7 @@ All of these run offline and must pass before a change is merged (CI runs
 the same set on Python 3.12, 3.13, and 3.14):
 
 ```bash
+uv run ruff check src tests scripts
 uv run python -W error::ResourceWarning -m unittest discover -s tests -q
 uv run okf validate examples/wiki --strict-provenance
 uv run okf index examples/wiki --check

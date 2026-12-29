@@ -72,10 +72,9 @@
 
 実際に環境構築や運用・監査で踏んだ事実と対策のリストです。
 
-### 3.1 `check-evidence` は `--evidence-dir` の明示が必須
-* **現象**: `okf validate --check-evidence` をディレクトリ指定なしで実行すると、デフォルトでカレントディレクトリの `data/external/source_verify` を見に行く。
-* **影響**: KB 内に `evidence/` を持つ独立型 KB（運用記録型や論文中心型など）を検証すると、スナップショットが全件 missing（E1）となり、別 KB 側の孤立証跡（orphan）が大量に報告されて検証に失敗する。
-* **対策**: 必ず `--evidence-dir <KBディレクトリ>/evidence` を明示して実行すること。
+### 3.1 `check-evidence` の `--evidence-dir` 解決と明示指定の推奨
+* **現在の挙動**: `okf validate --check-evidence` で `--evidence-dir` を省略すると、`<wiki>/evidence` が存在すればそれを優先し、存在しない場合のみカレントディレクトリの `data/external/source_verify` にフォールバックする（`okf export` と同一規則）。
+* **注意**: 共有キャッシュ（`data/external/source_verify`）を使う KB や再現性を重視するバッチスクリプトでは、意図しないディレクトリ参照を防ぐため `--evidence-dir` の明示指定を推奨する。
   ```bash
   okf validate --strict-provenance --check-evidence --evidence-dir <path-to-kb>/evidence <path-to-kb>
   ```
@@ -100,12 +99,13 @@
 * **理由**: `okf validate` は指定ディレクトリ配下のすべての `*.md` を概念ノードとしてパースする仕様。
 * **対策**: 証跡スナップショット、ログ、生テキストは必ず `.txt` や `.json` などの非 `.md` 拡張子で保存すること。
 
-### 3.5 `cli.py` / `wiki` の遅延ロード（PEP 562）と `unittest.mock.patch` の互換維持
+### 3.5 `cli.py` / `wiki` の遅延ロード（PEP 562）・モジュール分割と `unittest.mock.patch` の互換維持
 * **現象**: `cli.py` の起動負荷を下げるためにトップレベル import を単純に関数内 import へ移すと、テスト側の `patch("okf_kb_agent.wiki.cli.get_backend", ...)` や `patch("okf_kb_agent.wiki.cli.SourceVerifier.verify", ...)` が `AttributeError` またはパッチ素通りで失敗する。また、`main()` のトップレベル `except` で各サブモジュールの例外を捕捉しようとすると結局トップレベル import が必要になる。
 * **対策**:
   1. 共通基底例外 `_common.OkfError` を導入し、`EpoError`, `FrontmatterError`, `BackendUnavailable`, `ToolError`, `SourceVerifyError` が多重継承で `OkfError` を継承する形を取り、`cli.py:main()` は `OkfError` のみをトップレベルで捕捉する。
-  2. `cli.py` に PEP 562（`__getattr__` / `__dir__`）と `_LAZY_EXPORTS` を維持し、パッチ対象となるシンボルは `sys.modules[__name__]` 経由で解決する。
-  3. `validate.py`・`export.py`・`tooling.py` から重いモジュール（`verify.py` 等）への参照も関数内 import に留め、MCP サーバ（`mcp_server.py`）起動時の連鎖ロードを防ぐ。
+  2. `cli.py` に PEP 562（`__getattr__` / `__dir__`）と `_LAZY_EXPORTS` を維持する。コマンドハンドラを分割した `_cli_commands_core.py` / `_cli_commands_ops.py` でも、パッチ対象となるシンボルは `from . import cli as _cli` 経由で解決する。
+  3. 巨大モジュールは内部の `_*` サブモジュールへ分割し、既存の公開モジュール（`validate.py`, `verify.py`, `model.py`, `search.py`, `tooling.py`, `epo.py`, `cli.py`）から再エクスポートして互換性を保つ。
+  4. `validate.py`・`export.py`・`tooling.py` から重いモジュール（`verify.py` 等）への参照も関数内 import に留め、MCP サーバ（`mcp_server.py`）起動時の連鎖ロードを防ぐ。また `DEFAULT_CACHE_DIR` の参照は `verify` モジュール経由の動的参照を維持し、`patch.object(verify_mod, "DEFAULT_CACHE_DIR", ...)` を壊さない。
 
 ### 3.6 `noexec` マウント環境でのテスト実行と `_atomic_write` の一時ファイル規約
 * **現象**: コンテナやセキュリティ強化 Linux 環境で `/tmp` が `noexec` マウントされていると、`tempfile.TemporaryDirectory()` 配下に生成したモックスクリプトの実行が `Permission denied`（`exit 126`）で失敗する。また、複数モジュールに重複していた `_atomic_write` が固定の `.tmp` 名を使っていたため、並行実行時の競合や例外時の一時ファイル残留リスクがあった。
@@ -137,7 +137,8 @@
 
 ### 4.4 KB ビューア向け JSON エクスポート（`okf export`）
 * **実装された正式仕様**: `okf export <dirs>... --out <file> [--label ...] [--cache-dir ...] [--format-version 1|2] [--scope all|concepts|patents] [--json]` として本体 CLI へ実装済み（既定 `format_version=2`）。
-  * `concepts` は各フォルダ `index.md` のリンク出現順に並び、未掲載ノートはファイル名順で末尾に補完する。
+  * `concepts/`・`patents/` に加え、`gotchas/`・`workflows/`・`synergistic/` 等の非特殊セクションをすべて走査対象に含める（`rel`, `section`, `generated`, `verified` を出力し、レガシー `verified_at` も互換維持）。
+  * 各フォルダの並び順はページネーション対応の `index.md` → `index-2.md` → `index-3.md` … の数値順リンク出現に従い、未掲載ノートはファイル名順で末尾に補完する。
   * `sources` 行の `genre=` 属性（未指定時は `kind` から `paper` / `patent` / `web` / `other` を自動解決）に基づき、`genre=paper` の出典を `papers[]` として第一級レコード化し、`concepts[].paper_ids`・`papers[].related_concepts` の双方向参照を出力する。
   * 決定論性とオフライン動作を保つため、書誌解決はローカルの `evidence/` とキャッシュディレクトリのみを参照し、未キャッシュやタイトル欠落の論文は最小レコード（`title: null`）＋ `warnings` として明示する。
 * **移行互換**: `format_version=1` および `--scope`（`all` / `concepts` / `patents`）により旧形式との後方互換を維持している。

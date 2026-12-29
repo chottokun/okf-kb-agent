@@ -153,8 +153,8 @@ uv run okf links my-kb --from <起点概念slug>
 * `validate` が終了コード `0`、警告ゼロ、missing `0`、unexplained orphan `0` であること。
 * `stats --json` で `"broken_links": 0` および `"undeclared": 0` であること。
 
-> [!WARNING]
-> `--evidence-dir` を省略すると、`okf validate` はデフォルトの `data/external/source_verify` を参照し、KB 内部の `evidence/` を持つ KB では全件 missing 扱いになります。**必ず `--evidence-dir <KB>/evidence` を明示してください。**
+> [!NOTE]
+> `--evidence-dir` を省略すると、`<KB>/evidence` が存在する場合はそれを優先し、存在しない場合のみデフォルトの `data/external/source_verify` を参照します。共有キャッシュ型 KB や再現性を重視するバッチスクリプトでは、`--evidence-dir` を明示指定してください。
 
 ### リンク完全性の継続診断（`okf links`）
 `okf validate` はリンク切れと「入出力ともに 0 件の完全孤立ノード」のみを検査するため、発リンクはあるが他から一切参照されていない概念（`zero_inbound`）や分断された小クラスタは見落とされます。
@@ -179,4 +179,4 @@ KB が 10 概念以上に育ったら、KB 直下に `eval_queries.json`（代�
 3. **不採用スナップショットの衛生管理**:
    * `verify-source` で取得したものの結局ノートに採用しなかったスナップショットには、必ず `--orphan-reason "<理由>"` を記録してください。これにより `validate --check-evidence` での未説明孤立（`[E2]`）警告を防げます。
 4. **ビューア用 JSON バンドルのエクスポート（ローカル連携時）**:
-   * 構築した単一または複数の KB をビューア向け JSON（`format_version: 2`、概念の `index.md` 順配列、`papers` 導出、構造化 `sources`、`patents`、`synonyms`、件数サマリ）として出力する場合は、本体 CLI の `uv run okf export <KBディレクトリ>... --out <出力JSONパス> [--label <表示名>...] [--scope all|concepts|patents] [--json]` を使用します。ネットワークには一切アクセスせずローカルの `evidence/` と `data/external/source_verify/` キャッシュのみから書誌を解決し、未キャッシュまたはタイトル欠落の論文は最小レコード＋ `warnings` として報告されます（`format_version: 1` は旧形式との互換用です）。
+   * 構築した単一または複数の KB をビューア向け JSON（`format_version: 2`、全非特殊セクション対象・ページネーション対応 `index*.md` 順配列、`generated` / `verified` 出力、`papers` 導出、構造化 `sources`、`patents`、`synonyms`、件数サマリ）として出力する場合は、本体 CLI の `uv run okf export <KBディレクトリ>... --out <出力JSONパス> [--label <表示名>...] [--scope all|concepts|patents] [--json]` を使用します。ネットワークには一切アクセスせずローカルの `evidence/` と `data/external/source_verify/` キャッシュのみから書誌を解決し、未キャッシュまたはタイトル欠落の論文は最小レコード＋ `warnings` として報告されます（`format_version: 1` は旧形式との互換用です）。

@@ -76,3 +76,14 @@ Terms: <https://www.epo.org/en/service-support/ordering/terms-and-conditions/ops
 - USPTO integration remains out of scope.
 - GitHub branch protection, signed tags and release attestations require
   repository-owner configuration after the remote is created.
+
+## Subsequent updates
+
+- Published to `https://github.com/chottokun/okf-kb-agent` under Apache-2.0.
+- `scripts/check_public_repo.py` now also enforces environment-neutrality
+  patterns (local absolute/home paths, specific local KB names, personal actor
+  handles, operational-form requirement wording, and `.ruff_cache/` exclusion)
+  in addition to secret and forbidden-path checks.
+- CI (`.github/workflows/ci.yml`) additionally runs dev-only `ruff` linting,
+  `okf validate examples/wiki --strict-provenance`, and an `okf export` smoke
+  check against `okf stats --json`.

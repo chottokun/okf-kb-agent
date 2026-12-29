@@ -8,6 +8,30 @@ semantic versioning.
 
 ### Changed
 
+- Decomposed oversized modules across the package into cohesive internal
+  submodules while preserving all public/test imports, lazy CLI/MCP loading,
+  and mock patch targets:
+  - `validate.py` -> `_validate_provenance.py`, `_validate_evidence.py`,
+    and `validate.py` (orchestration facade).
+  - `verify.py` -> `_verify_types.py`, `_verify_parsers.py`,
+    `_verify_snapshots.py`, `_verify_ledgers.py`, and `verify.py`
+    (`SourceVerifier` facade).
+  - `cli.py` -> `_cli_scaffold.py`, `_cli_commands.py` (merging
+    `_cli_commands_core.py` and `_cli_commands_ops.py` into
+    `COMMAND_HANDLERS`), and `cli.py`.
+  - `epo.py` -> `_epo_parsers.py`, `_epo_eps.py`, and `epo.py`.
+  - `model.py` -> `_model_sources.py` and `model.py`.
+  - `tooling.py` -> `_tooling_specs.py` and `tooling.py`.
+  - `search.py` -> `_search_scoring.py` and `search.py`.
+- Added dev-only `ruff` linting (`[dependency-groups].dev` in
+  `pyproject.toml`, keeping runtime `dependencies = []`) covering `E`, `F`,
+  `W`, and `B` rules; fixed all existing lint findings (unused imports/locals,
+  missing `strict=` on `zip`, missing `raise ... from`, undefined type
+  annotations) and wired `uv run ruff check src tests scripts` into CI and
+  `CONTRIBUTING.md`.
+- `export.py` now follows paginated section index pages (`index.md`,
+  `index-2.md`, `index-3.md`, ...) in numeric order when ordering exported
+  notes.
 - P8 volatile-source freshness check in `validate_provenance` /
   `validate_wiki` is now disabled by default (removed hardcoded 1095-day
   threshold); callers opt in with `stale_days=N` /
