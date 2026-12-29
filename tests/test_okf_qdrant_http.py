@@ -181,7 +181,7 @@ class QdrantHandler(BaseHTTPRequestHandler):
                 hits = []
                 for point in collection["points"].values():
                     vector = point["vector"]
-                    dot = sum(a * b for a, b in zip(query, vector))
+                    dot = sum(a * b for a, b in zip(query, vector, strict=True))
                     vnorm = math.sqrt(sum(value * value for value in vector))
                     score = dot / (qnorm * vnorm) if qnorm and vnorm else 0.0
                     hits.append({

@@ -8,7 +8,6 @@ from pathlib import Path
 
 from okf_kb_agent.wiki.search import LocalSearchBackend, pattern_for
 from okf_kb_agent.wiki.synonyms import (
-    DEFAULT_EXCLUDE_TAGS,
     ExpandedSearchBackend,
     SynonymIndex,
     classify_tag_provenance,
@@ -18,7 +17,6 @@ from okf_kb_agent.wiki.synonyms import (
     inventory_wiki_tags,
     load_eval_queries,
     pattern_reason,
-    plan_synonyms_sync,
     sync_synonyms,
 )
 

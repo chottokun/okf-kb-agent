@@ -11,7 +11,6 @@ import re
 from typing import Iterable
 
 from .model import iter_concepts
-from .tokenize import tokenize
 
 __all__ = [
     "build_vocab",

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import tempfile
 import unittest
+from pathlib import Path
+from typing import Any
 
 from okf_kb_agent.wiki.model import parse_source_entry
 from okf_kb_agent.wiki.verify import (
-    ClassifiedTarget,
     EvidenceRecord,
     SourceApiError,
     SourceMetadata,
@@ -259,12 +263,6 @@ class FakeTransport:
                     return resp()
                 return resp
         raise AssertionError(f"unexpected URL: {request.full_url}")
-
-
-import hashlib
-import json
-import tempfile
-from pathlib import Path
 
 
 class TestDoiVerification(unittest.TestCase):
@@ -1295,7 +1293,7 @@ class TestUrlVerification(unittest.TestCase):
         self.assertIn("230 W/mK", res.metadata.abstract or "")
 
         # Strictly Read-Only: .extracted.txt should NOT be created lazily
-        self.assertFalse(extracted_file := extracted_path.exists())
+        self.assertFalse(extracted_path.exists())
 
     def test_extract_pdf_text_pdftotext_success(self) -> None:
         import subprocess

@@ -339,7 +339,7 @@ class SQLiteSearchBackend:
             ).fetchall()
         keys = ("source_path", "target_path", "heading_scope",
                 "anchor_text", "heading", "context")
-        return [dict(zip(keys, row)) for row in rows]
+        return [dict(zip(keys, row, strict=True)) for row in rows]
 
     def get_incoming_edges(self, target_path: str) -> list[dict]:
         with self._connection() as connection:
@@ -351,7 +351,7 @@ class SQLiteSearchBackend:
             ).fetchall()
         keys = ("source_path", "target_path", "heading_scope",
                 "anchor_text", "heading", "context")
-        return [dict(zip(keys, row)) for row in rows]
+        return [dict(zip(keys, row, strict=True)) for row in rows]
 
     def search_keywords(self, query: str, top_k: int = 3) -> list[str]:
         return [hit.node for hit in self.search(query, limit=top_k)]

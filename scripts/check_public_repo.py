@@ -25,6 +25,7 @@ FORBIDDEN_PATHS = (
     re.compile(r"(^|/)\.env(?:\.(?!example$)|$)"),
     re.compile(r"(^|/)\.venv(/|$)"),
     re.compile(r"(^|/)__pycache__(/|$)"),
+    re.compile(r"(^|/)\.ruff_cache(/|$)"),
     re.compile(r"(^|/)dist(/|$)"),
     re.compile(r"\.(?:pem|key|p12|pfx|sqlite3?|db|onnx|pt|pth|bin)$"),
 )

@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 import tempfile
 
-from okf_kb_agent.wiki.search import LocalSearchBackend, SearchHit
+from okf_kb_agent.wiki.search import LocalSearchBackend
 
 
 class TestFallbackSearch(unittest.TestCase):

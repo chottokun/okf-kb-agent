@@ -7,7 +7,7 @@ deterministic and stdlib-only.  It is the semantic-search replacement used by
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from .graph import WikiGraph, build_graph
@@ -15,7 +15,6 @@ from .model import (
     Concept,
     extract_sections,
     iter_concepts,
-    relevance,
     tokenize,
 )
 from .search import LocalSearchBackend, SearchHit

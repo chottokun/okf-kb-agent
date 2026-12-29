@@ -157,7 +157,7 @@ class LinkCountsIntegrationTests(unittest.TestCase):
         attached_hits = attach_link_counts(raw_hits, self.root)
 
         self.assertEqual(len(raw_hits), len(attached_hits))
-        for raw, att in zip(raw_hits, attached_hits):
+        for raw, att in zip(raw_hits, attached_hits, strict=True):
             self.assertEqual(raw.node, att.node)
             self.assertEqual(raw.score, att.score)
             self.assertEqual(raw.matched_terms, att.matched_terms)

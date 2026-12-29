@@ -22,6 +22,29 @@ pdf = [
     "pypdf>=5.0.0",
 ]
 
+[dependency-groups]
+dev = [
+    "ruff>=0.11.0",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/okf_kb_agent/epo.py" = ["F401"]
+"src/okf_kb_agent/wiki/__init__.py" = ["F401"]
+"src/okf_kb_agent/wiki/cli.py" = ["F401"]
+"src/okf_kb_agent/wiki/model.py" = ["F401"]
+"src/okf_kb_agent/wiki/search.py" = ["F401"]
+"src/okf_kb_agent/wiki/tooling.py" = ["F401"]
+"src/okf_kb_agent/wiki/validate.py" = ["F401"]
+"src/okf_kb_agent/wiki/verify.py" = ["F401"]
+
 [project.scripts]
 epo = "okf_kb_agent.epo:main"
 uspto = "okf_kb_agent.uspto:main"

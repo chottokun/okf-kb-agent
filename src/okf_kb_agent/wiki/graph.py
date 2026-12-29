@@ -579,7 +579,7 @@ class WikiGraph:
             path = sample_path[rel]
             contexts: list[dict[str, Any]] = []
             seen_ctx: set[tuple[int, str, str, str, str, str, str]] = set()
-            for step_idx, (src_node, dst_node) in enumerate(zip(path, path[1:]), 1):
+            for step_idx, (src_node, dst_node) in enumerate(zip(path, path[1:], strict=False), 1):
                 if direction in ("out", "both"):
                     for edge in self.edge_objects.get(src_node, []):
                         if edge.target == dst_node:

@@ -10,9 +10,6 @@ from pathlib import Path
 
 from okf_kb_agent.wiki.candidate import (
     CandidateChecker,
-    CandidateCheckItem,
-    CandidateCheckResult,
-    CandidateRelations,
     check_verbatim_evidence,
     parse_proposal_candidates,
 )

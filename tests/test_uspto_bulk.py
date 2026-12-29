@@ -9,7 +9,6 @@ TDD contract for ``okf_kb_agent.uspto_bulk``:
 from __future__ import annotations
 
 import io
-import json
 import tempfile
 import unittest
 import urllib.error

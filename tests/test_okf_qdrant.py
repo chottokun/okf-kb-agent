@@ -87,7 +87,7 @@ class FakeQdrant:
                 hits = []
                 for point in collection["points"].values():
                     vector = point["vector"]
-                    dot = sum(a * b for a, b in zip(query, vector))
+                    dot = sum(a * b for a, b in zip(query, vector, strict=True))
                     qnorm = math.sqrt(sum(a * a for a in query))
                     vnorm = math.sqrt(sum(b * b for b in vector))
                     score = dot / (qnorm * vnorm) if qnorm and vnorm else 0

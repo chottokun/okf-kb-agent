@@ -246,7 +246,7 @@ def download(
                         f"truncated download: got {written} of {expected} bytes")
             part.replace(target)
             return written
-        except BulkError as exc:
+        except BulkError:
             part.unlink(missing_ok=True)
             raise
         except urllib.error.HTTPError as exc:
@@ -419,7 +419,7 @@ def iter_grant_documents(path: str | Path) -> Iterator[dict[str, Any]]:
     """Stream ``us-patent-grant`` documents from a (possibly large) XML file."""
     found = 0
     try:
-        for event, element in ET.iterparse(str(path), events=("end",)):
+        for _event, element in ET.iterparse(str(path), events=("end",)):
             if _local(element.tag) != "us-patent-grant":
                 continue
             record = _grant_record(element)

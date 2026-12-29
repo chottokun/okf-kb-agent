@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import unittest
-import urllib.request
 
 from okf_kb_agent.wiki.embeddings import GemmaEmbedder, HttpEmbedder
 from okf_kb_agent.wiki.search import BackendUnavailable

@@ -13,7 +13,6 @@ import urllib.error
 from pathlib import Path
 
 from okf_kb_agent.uspto import (
-    API_ROOT,
     UsptoApiError,
     UsptoClient,
     UsptoCredentials,

@@ -54,11 +54,10 @@ class TestBooleanWildcardSearch(unittest.TestCase):
 
     def test_lowercase_and_or_are_normal_terms(self):
         # Lowercase "and" / "or" are treated as regular search terms
-        hits = self.backend.search("vapor and chamber")
+        self.backend.search("vapor and chamber")
         # "and" will not match anything in vapor-chamber unless and is in text
         # Since strict AND requires all terms, this should not match unless relaxed or present
         # Most importantly, it should not be treated as boolean AND
-        pass
 
     def test_wildcard_prefix(self):
         # "sinter* copper" should match copper-sintering as #1

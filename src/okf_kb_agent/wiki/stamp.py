@@ -8,7 +8,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .frontmatter import FrontmatterError, parse_frontmatter
+from .frontmatter import parse_frontmatter
 from .model import write_concept
 
 __all__ = [

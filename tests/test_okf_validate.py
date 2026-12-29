@@ -6,15 +6,12 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from okf_kb_agent.epo import PublicationRef
 from okf_kb_agent.wiki.ingest import ingest_publication
 from okf_kb_agent.wiki.validate import (
     STRICT_PROVENANCE_RULES,
-    EvidenceReport,
-    ValidationReport,
-    validate_evidence,
-    validate_provenance,
     validate_wiki,
 )
 

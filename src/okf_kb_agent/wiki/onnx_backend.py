@@ -207,7 +207,7 @@ class MicroOnnxBackend:
                     raw = mm[vector.offset:vector.offset + vector.dimensions]
                     values = array("b")
                     values.frombytes(raw)
-                    dot = sum(q * v for q, v in zip(query_vector, values))
+                    dot = sum(q * v for q, v in zip(query_vector, values, strict=True))
                     score = dot / (query_norm * vector.norm) if vector.norm else 0
                     hits.append(SearchHit(
                         node=rel, score=score, title=vector.title or rel,

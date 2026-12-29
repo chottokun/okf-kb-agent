@@ -12,7 +12,6 @@ from okf_kb_agent.wiki.frontmatter import (
     parse_frontmatter,
 )
 from okf_kb_agent.wiki.model import (
-    BASIS_VALUES,
     GENRE_VALUES,
     KNOWN_SOURCE_KINDS,
     SCOPE_WEIGHTS,
@@ -20,11 +19,9 @@ from okf_kb_agent.wiki.model import (
     WEB_SOURCE_KINDS,
     Concept,
     ProvenanceEvent,
-    SourceEntry,
     SourceRecord,
     extract_links,
     extract_sections,
-    is_transparent_heading,
     iter_concepts,
     load_concept,
     parse_source_entry,
