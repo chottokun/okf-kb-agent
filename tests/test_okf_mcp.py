@@ -347,6 +347,7 @@ class McpServerTests(unittest.TestCase):
         self.assertIn("seed concept not found", err_resp["result"]["content"][0]["text"])
 
     def test_validate_extended_mcp_call_and_errors(self):
+        import hashlib
         from okf_kb_agent.wiki.verify import snapshot_key_for_url
 
         url = "https://example.com/spec.html"
@@ -359,9 +360,11 @@ class McpServerTests(unittest.TestCase):
         key = snapshot_key_for_url(url)
         snaps = self.wiki / "evidence" / "snapshots"
         snaps.mkdir(parents=True)
-        (snaps / f"{key}.html").write_bytes(b"ok")
+        body = b"ok"
+        (snaps / f"{key}.html").write_bytes(body)
         (snaps / f"{key}.meta.json").write_text(
-            json.dumps({"url": url, "sha256": "sha256:abc"}), encoding="utf-8",
+            json.dumps({"url": url, "sha256": f"sha256:{hashlib.sha256(body).hexdigest()}"}),
+            encoding="utf-8",
         )
 
         resp = self.request("tools/call", {

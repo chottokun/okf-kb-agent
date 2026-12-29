@@ -89,6 +89,8 @@ class VerificationChecks:
     author_match: bool | None = None
     year_match: bool | None = None
     claim_matches: dict[str, bool] = field(default_factory=dict)
+    claims_checked: bool = False
+    content_available: bool | None = None
 
 
 @dataclass
@@ -801,6 +803,39 @@ def _parse_date_parts(date_obj: Any) -> tuple[str | None, int | None]:
     return issued, year
 
 
+def _normalize_claim_text(text: str) -> str:
+    """Normalize text for claim matching: collapse whitespace, casefold, drop middle dots.
+
+    Preserves signs such as '-' and '+' so '-10' does not match '10'.
+    """
+    return (
+        _clean_space(text)
+        .casefold()
+        .replace("·", "")
+        .replace("・", "")
+    )
+
+
+def _claim_in_content(norm_claim: str, norm_content: str) -> bool:
+    """Return True if normalized claim matches normalized content on token boundaries."""
+    if not norm_claim or not norm_content:
+        return False
+    pattern = re.escape(norm_claim)
+    first_char = norm_claim[0]
+    last_char = norm_claim[-1]
+    if first_char.isdigit():
+        pattern = r"(?<![\w-])(?<!\d\.)" + pattern
+    elif first_char.isalnum():
+        pattern = r"(?<![\w-])" + pattern
+    elif first_char in ("-", "+"):
+        pattern = r"(?<!\w)" + pattern
+    if last_char.isdigit():
+        pattern = pattern + r"(?!\w)(?!\.\d)"
+    elif last_char.isalnum():
+        pattern = pattern + r"(?!\w)"
+    return re.search(pattern, norm_content) is not None
+
+
 def _evaluate_checks(
     meta: SourceMetadata,
     *,
@@ -846,30 +881,23 @@ def _evaluate_checks(
         year_match = expect_year in years
 
     # Claim checks
+    claims_list = list(check_claim or [])
+    claims_checked = bool(claims_list)
     claim_matches: dict[str, bool] = {}
     content = text_to_check or meta.abstract or ""
-    norm_content = (
-        _clean_space(content)
-        .casefold()
-        .replace("·", "")
-        .replace("・", "")
-        .replace("-", "")
-    )
-    for claim in check_claim or []:
-        norm_claim = (
-            _clean_space(claim)
-            .casefold()
-            .replace("·", "")
-            .replace("・", "")
-            .replace("-", "")
-        )
-        claim_matches[claim] = bool(norm_claim and norm_claim in norm_content)
+    content_available: bool | None = bool(content.strip()) if claims_checked else None
+    norm_content = _normalize_claim_text(content)
+    for claim in claims_list:
+        norm_claim = _normalize_claim_text(claim)
+        claim_matches[claim] = _claim_in_content(norm_claim, norm_content)
 
     checks = VerificationChecks(
         title_match=title_match,
         author_match=author_match,
         year_match=year_match,
         claim_matches=claim_matches,
+        claims_checked=claims_checked,
+        content_available=content_available,
     )
 
     if meta.is_retracted:
@@ -877,7 +905,7 @@ def _evaluate_checks(
     if title_match is False or author_match is False or year_match is False:
         return checks, "mismatch", False
     if any(v is False for v in claim_matches.values()):
-        return checks, "unverified", False
+        return checks, "mismatch", False
 
     return checks, "verified", True
 
@@ -2195,6 +2223,14 @@ class SourceVerifier:
             warnings.append(
                 "PDF text extraction requires pypdf extra (uv run --extra pdf ...)"
             )
+            if (
+                status_str == "mismatch"
+                and not meta.is_retracted
+                and checks.title_match is not False
+                and checks.author_match is not False
+                and checks.year_match is not False
+            ):
+                status_str = "unverified"
 
         evidence = EvidenceRecord(
             cached=cached,

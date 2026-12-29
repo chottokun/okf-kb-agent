@@ -582,11 +582,17 @@ class CliTests(unittest.TestCase):
             snapshots_dir = evidence_dir / "snapshots"
             snapshots_dir.mkdir(parents=True)
 
+            import hashlib
             from okf_kb_agent.wiki.verify import snapshot_key_for_url
             key = snapshot_key_for_url(url)
-            (snapshots_dir / f"{key}.html").write_bytes(b"content")
+            body = b"content"
+            (snapshots_dir / f"{key}.html").write_bytes(body)
             (snapshots_dir / f"{key}.meta.json").write_text(
-                json.dumps({"url": url, "sha256": "sha256:123"}, indent=2), encoding="utf-8"
+                json.dumps(
+                    {"url": url, "sha256": f"sha256:{hashlib.sha256(body).hexdigest()}"},
+                    indent=2,
+                ),
+                encoding="utf-8",
             )
 
             # Orphan with reason

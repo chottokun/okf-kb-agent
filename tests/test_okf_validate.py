@@ -594,13 +594,18 @@ class TestEvidenceValidation(unittest.TestCase):
         meta_extra: dict | None = None,
     ) -> tuple[str, Path, Path | None]:
         from okf_kb_agent.wiki.verify import snapshot_key_for_url
+        import hashlib
         import json
 
         key = snapshot_key_for_url(url)
         meta_path = self.snapshots_dir / f"{key}.meta.json"
+        if body is not None:
+            sha256_val = f"sha256:{hashlib.sha256(body).hexdigest()}"
+        else:
+            sha256_val = "sha256:dummy"
         meta_data = {
             "url": url,
-            "sha256": "sha256:dummy",
+            "sha256": sha256_val,
             "retrieved_at": "2026-11-09",
             "title": "Sample",
         }
@@ -1543,6 +1548,70 @@ class TestEvidenceValidation(unittest.TestCase):
         self.assertTrue(any("bad_fmt.md" in e and "x-okfkb-verified-at" in e for e in report.errors))
         self.assertTrue(any("bad_empty.md" in w and "[P3]" in w for w in report.warnings))
         self.assertTrue(any("bad_fmt.md" in w and "[P3]" in w for w in report.warnings))
+
+    def test_url_snapshot_missing_sha256(self):
+        url = "https://example.com/no-sha.html"
+        key, meta_path, _ = self._create_snapshot(
+            url,
+            body=b"<html><body>sample</body></html>",
+            meta_extra={"sha256": None},
+        )
+        write(self.root, "concepts/url_no_sha.md", node(
+            "type: Concept\n"
+            "title: 'URL No SHA'\n"
+            "basis: external\n"
+            f"sources: ['web:{url} retrieved=2026-11-09 via=web']\n",
+            "# URL No SHA\n",
+        ))
+        report = validate_wiki(
+            self.root,
+            check_orphans=False,
+            check_evidence=True,
+            evidence_dir=self.evidence_dir,
+            strict_provenance=True,
+        )
+        self.assertFalse(report.ok)
+        self.assertTrue(any("[E1]" in e and "missing sha256" in e and url in e for e in report.errors))
+        self.assertEqual(report.evidence.missing_count, 1)
+        entry = report.evidence.missing[0]
+        self.assertEqual(entry["reason"], "missing_sha256")
+        self.assertEqual(entry["key"], key)
+        self.assertEqual(entry["meta_path"], str(meta_path))
+
+    def test_url_snapshot_sha256_mismatch(self):
+        import hashlib
+
+        url = "https://example.com/tampered.html"
+        body = b"<html><body>tampered content</body></html>"
+        bad_sha = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+        key, meta_path, _ = self._create_snapshot(
+            url,
+            body=body,
+            meta_extra={"sha256": bad_sha},
+        )
+        write(self.root, "concepts/url_bad_sha.md", node(
+            "type: Concept\n"
+            "title: 'URL Bad SHA'\n"
+            "basis: external\n"
+            f"sources: ['web:{url} retrieved=2026-11-09 via=web']\n",
+            "# URL Bad SHA\n",
+        ))
+        report = validate_wiki(
+            self.root,
+            check_orphans=False,
+            check_evidence=True,
+            evidence_dir=self.evidence_dir,
+            strict_provenance=True,
+        )
+        self.assertFalse(report.ok)
+        self.assertTrue(any("[E1]" in e and "snapshot sha256 mismatch" in e and url in e for e in report.errors))
+        self.assertEqual(report.evidence.missing_count, 1)
+        entry = report.evidence.missing[0]
+        self.assertEqual(entry["reason"], "sha256_mismatch")
+        self.assertEqual(entry["key"], key)
+        self.assertEqual(entry["expected"], bad_sha)
+        self.assertEqual(entry["actual"], f"sha256:{hashlib.sha256(body).hexdigest()}")
+        self.assertEqual(entry["meta_path"], str(meta_path))
 
 
 class StrictYamlAndIndexLinkTests(unittest.TestCase):

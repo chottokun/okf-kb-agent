@@ -588,6 +588,69 @@ def validate_provenance(
     return warnings
 
 
+def _check_evidence_sha256(
+    *,
+    rel: str,
+    source: str,
+    key: str,
+    meta_json: dict[str, Any],
+    meta_path: Path,
+    body_paths: list[Path],
+    label: str,
+    meta_rel_path: str,
+    warnings: list[tuple[str, str]],
+    missing: list[dict[str, Any]],
+) -> None:
+    expected_sha = meta_json.get("sha256")
+    if expected_sha is None or not str(expected_sha).strip():
+        warnings.append((
+            "E1",
+            f"{rel}: [E1] missing sha256 in {label} metadata for {source} ({meta_rel_path})",
+        ))
+        missing.append({
+            "rel": rel,
+            "source": source,
+            "key": key,
+            "reason": "missing_sha256",
+            "meta_path": str(meta_path),
+        })
+        return
+
+    expected_str = str(expected_sha).strip()
+    expected_hex = expected_str.removeprefix("sha256:")
+    matched = False
+    actual_val = None
+    for b_path in body_paths:
+        try:
+            b_bytes = b_path.read_bytes()
+            b_hex = hashlib.sha256(b_bytes).hexdigest()
+        except Exception:
+            continue
+        if actual_val is None:
+            actual_val = (
+                f"sha256:{b_hex}"
+                if expected_str.startswith("sha256:")
+                else b_hex
+            )
+        if b_hex == expected_hex:
+            matched = True
+            break
+    if not matched:
+        warnings.append((
+            "E1",
+            f"{rel}: [E1] {label} sha256 mismatch for {source} (expected {expected_str}, got {actual_val})",
+        ))
+        missing.append({
+            "rel": rel,
+            "source": source,
+            "key": key,
+            "reason": "sha256_mismatch",
+            "expected": expected_str,
+            "actual": actual_val,
+            "meta_path": str(meta_path),
+        })
+
+
 def validate_evidence(
     parsed: dict[str, tuple[dict[str, Any], str, list[Any], int]],
     evidence_dir: Path | str,
@@ -730,49 +793,18 @@ def validate_evidence(
                     })
                     continue
 
-                expected_sha = meta_json.get("sha256")
-                if expected_sha is None or not str(expected_sha).strip():
-                    warnings.append((
-                        "E1",
-                        f"{rel}: [E1] missing sha256 in snapshot metadata for {src_entry.kind}:{src_entry.id} (snapshots/{key}.meta.json)",
-                    ))
-                    missing.append({
-                        "rel": rel,
-                        "source": f"{src_entry.kind}:{src_entry.id}",
-                        "key": key,
-                        "reason": "missing_sha256",
-                        "meta_path": str(meta_path),
-                    })
-                else:
-                    expected_str = str(expected_sha).strip()
-                    expected_hex = expected_str.removeprefix("sha256:")
-                    matched = False
-                    actual_val = None
-                    for b_path in body_files[key]:
-                        try:
-                            b_bytes = b_path.read_bytes()
-                            b_hex = hashlib.sha256(b_bytes).hexdigest()
-                        except Exception:
-                            continue
-                        if actual_val is None:
-                            actual_val = f"sha256:{b_hex}" if expected_str.startswith("sha256:") else b_hex
-                        if b_hex == expected_hex:
-                            matched = True
-                            break
-                    if not matched:
-                        warnings.append((
-                            "E1",
-                            f"{rel}: [E1] snapshot sha256 mismatch for {src_entry.kind}:{src_entry.id} (expected {expected_str}, got {actual_val})",
-                        ))
-                        missing.append({
-                            "rel": rel,
-                            "source": f"{src_entry.kind}:{src_entry.id}",
-                            "key": key,
-                            "reason": "sha256_mismatch",
-                            "expected": expected_str,
-                            "actual": actual_val,
-                            "meta_path": str(meta_path),
-                        })
+                _check_evidence_sha256(
+                    rel=rel,
+                    source=f"{src_entry.kind}:{src_entry.id}",
+                    key=key,
+                    meta_json=meta_json,
+                    meta_path=meta_path,
+                    body_paths=body_files[key],
+                    label="snapshot",
+                    meta_rel_path=f"snapshots/{key}.meta.json",
+                    warnings=warnings,
+                    missing=missing,
+                )
                 continue
 
             if src_entry.kind.startswith("patent-") and "snapshot" not in src_entry.attrs:
@@ -855,53 +887,18 @@ def validate_evidence(
                         })
                         continue
 
-                    expected_sha = meta_json.get("sha256")
-                    if expected_sha is None or not str(expected_sha).strip():
-                        warnings.append((
-                            "E1",
-                            f"{rel}: [E1] missing sha256 in arXiv metadata for {src_str} (arxiv/{stem}.meta.json)",
-                        ))
-                        missing.append({
-                            "rel": rel,
-                            "source": src_str,
-                            "key": stem,
-                            "reason": "missing_sha256",
-                            "meta_path": str(meta_path),
-                        })
-                    else:
-                        expected_str = str(expected_sha).strip()
-                        expected_hex = expected_str.removeprefix("sha256:")
-                        matched = False
-                        actual_val = None
-                        for b_path in b_list:
-                            try:
-                                b_bytes = b_path.read_bytes()
-                                b_hex = hashlib.sha256(b_bytes).hexdigest()
-                            except Exception:
-                                continue
-                            if actual_val is None:
-                                actual_val = (
-                                    f"sha256:{b_hex}"
-                                    if expected_str.startswith("sha256:")
-                                    else b_hex
-                                )
-                            if b_hex == expected_hex:
-                                matched = True
-                                break
-                        if not matched:
-                            warnings.append((
-                                "E1",
-                                f"{rel}: [E1] arXiv sha256 mismatch for {src_str} (expected {expected_str}, got {actual_val})",
-                            ))
-                            missing.append({
-                                "rel": rel,
-                                "source": src_str,
-                                "key": stem,
-                                "reason": "sha256_mismatch",
-                                "expected": expected_str,
-                                "actual": actual_val,
-                                "meta_path": str(meta_path),
-                            })
+                    _check_evidence_sha256(
+                        rel=rel,
+                        source=src_str,
+                        key=stem,
+                        meta_json=meta_json,
+                        meta_path=meta_path,
+                        body_paths=b_list,
+                        label="arXiv",
+                        meta_rel_path=f"arxiv/{stem}.meta.json",
+                        warnings=warnings,
+                        missing=missing,
+                    )
                 continue
             elif classified.identifier_type != "url":
                 continue
@@ -953,6 +950,19 @@ def validate_evidence(
                         "reason": "missing_body",
                         "expected_body_pattern": str(snapshots_dir / f"{key}.<ext>"),
                     })
+                else:
+                    _check_evidence_sha256(
+                        rel=rel,
+                        source=f"{src_entry.kind}:{src_entry.id}",
+                        key=key,
+                        meta_json=meta_json,
+                        meta_path=meta_path,
+                        body_paths=body_files[key],
+                        label="snapshot",
+                        meta_rel_path=f"snapshots/{key}.meta.json",
+                        warnings=warnings,
+                        missing=missing,
+                    )
 
     # Orphans and tombstones (non-referenced snapshots)
     orphans: list[dict[str, Any]] = []

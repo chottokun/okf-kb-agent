@@ -83,10 +83,10 @@ uv run okf validate <wiki> --strict-provenance --check-evidence --evidence-dir <
 
 ### Exit Codes & JSON Contract
 
-- `0` (`verified`): Source confirmed and claims matched. The JSON output contract is dual: `okf_source_entry` (the OKF v0.3 entry mapping with `id`, `resource`, optional `title`, and fixed `x-okfkb-*` keys) is the **primary** form builders paste into the note's YAML frontmatter `sources:` list; `okf_source` remains documented as the **legacy** string form only. Agent also inspects `metadata.title`, `metadata.url` (includes version suffix for arXiv), and `metadata.publisher`.
+- `0` (`verified`): Source confirmed and any requested claims matched. The JSON output contract is dual: `okf_source_entry` (the OKF v0.3 entry mapping with `id`, `resource`, optional `title`, and fixed `x-okfkb-*` keys) is the **primary** form builders paste into the note's YAML frontmatter `sources:` list; `okf_source` remains documented as the **legacy** string form only. Agent also inspects `metadata.title`, `metadata.url` (includes version suffix for arXiv), and `metadata.publisher`. To distinguish source existence from claim verification, inspect `checks.claims_checked` (`false` when `--check-claim` was not supplied, `true` when it was), `checks.content_available` (`null` when claims were not checked, otherwise whether extractable text/abstract was available), and `checks.claim_matches`.
 - `1` (`not_found` / `mismatch` / `unverified` / API error): Verification failed. Note that `okf verify-source` returns exit code `1` for both content/seed failures and runtime/API failures (`cli.py`: `0 if res.ok else 1`). **Automated runners must inspect the `--json` output's `status` field** to distinguish:
-  - Content/seed failure (`status` in `not_found`, `mismatch`): Missing ID or title/author/year/claim mismatch. **Do not cite this source**.
-  - Infrastructure/access failure (`status` in `unverified`, `error`, or non-JSON exception): Paywall, rate limit (HTTP 429), or network/API failure.
+  - Content/seed failure (`status` in `not_found`, `mismatch`): Missing ID or title/author/year/claim mismatch (including any `checks.claim_matches` entry that is `false`). **Do not cite this source**.
+  - Infrastructure/access failure (`status` in `unverified`, `error`, or non-JSON exception): Paywall, rate limit (HTTP 429), missing PDF extraction dependency, or network/API failure.
 - `2`: CLI argument parsing error (invalid flags/arguments). Fix the arguments before retrying.
 - Exception during a batch: kb-batch-discipline's Hard Constraint 4 governs — a persistent HTTP 429 or ledger HTTP 403 stops network calls immediately and closes the batch partially.
 

@@ -8,6 +8,19 @@ semantic versioning.
 
 ### Changed
 
+- `okf validate --check-evidence` now verifies `sha256` digests for normal
+  URL snapshots using the same `[E1]` `missing_sha256` / `sha256_mismatch`
+  checks as explicit-snapshot and arXiv evidence (via shared
+  `_check_evidence_sha256`).
+- `okf verify-source` now returns `status="mismatch"` (content failure)
+  rather than `status="unverified"` (infrastructure failure) when a requested
+  claim does not match, aligning `_evaluate_checks()` with the
+  `source-verify` skill contract. PDF snapshots whose text extraction fails
+  without the optional PDF dependency still report `status="unverified"`.
+- `claim_matches` in `okf verify-source` now preserves signs (`-` / `+`) so
+  `"-10"` does not match `"10"` and uses token/boundary-aware matching so
+  numeric claims do not match substrings of larger integers or decimals
+  (e.g. `"5"` vs `"50"` or `"1.5"`, `"10"` vs `"100"` or `"10.5"`).
 - Synonym tag exclusion is domain-neutral by default: only structural tags
   are excluded unless a KB lists its own broad domain tags under
   `exclude_tags` in `<wiki>/synonyms.json` (preserved by `sync-synonyms`,
@@ -20,6 +33,11 @@ semantic versioning.
   `scripts/run_batch.sh` no longer defaults to a specific model.
 
 ### Added
+
+- `VerificationChecks.claims_checked` (`bool`, default `False`) and
+  `VerificationChecks.content_available` (`bool | None`, default `None`) in
+  `okf verify-source` JSON output to separate source existence checks from
+  claim verification.
 
 - `computational-screening` is a known source kind (P7 no longer warns on
   it); it is not a web source kind, so P6 retrieved-date checks do not

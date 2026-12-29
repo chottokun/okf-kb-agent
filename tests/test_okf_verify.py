@@ -563,10 +563,13 @@ class TestDoiVerification(unittest.TestCase):
         self.assertFalse(res_ym.ok)
         self.assertEqual(res_ym.status, "mismatch")
 
-        # Claim unverified
+        # Claim mismatch
         res_cm = verifier.verify("10.1016/j.aln.2010.01", check_claim=["500 W/m·K"])
         self.assertFalse(res_cm.ok)
-        self.assertEqual(res_cm.status, "unverified")
+        self.assertEqual(res_cm.status, "mismatch")
+        self.assertTrue(res_cm.checks.claims_checked)
+        self.assertTrue(res_cm.checks.content_available)
+        self.assertEqual(res_cm.checks.claim_matches, {"500 W/m·K": False})
 
     def test_openalex_abstract_fallback_success_and_claim_check(self) -> None:
         cr_payload = {
@@ -1069,7 +1072,7 @@ class TestUrlVerification(unittest.TestCase):
         # 2nd call offline with missing claim
         res3 = v_off.verify("https://example.com/test", check_claim=["999 W/mK"])
         self.assertFalse(res3.ok)
-        self.assertEqual(res3.status, "unverified")
+        self.assertEqual(res3.status, "mismatch")
 
     def test_url_http_403_paywall_no_retry(self) -> None:
         import urllib.error
@@ -1571,10 +1574,10 @@ class TestVerifyFile(unittest.TestCase):
             self.assertEqual(meta["stored_ext"], ".txt")
             self.assertEqual(meta["sha256"], f"sha256:{expected_hex}")
 
-            # Claim mismatch produces unverified, ok=False, okf_source=None
+            # Claim mismatch produces mismatch, ok=False, okf_source=None
             bad = verifier.verify_file(md_path, check_claim=["999 W/mK"])
             self.assertFalse(bad.ok)
-            self.assertEqual(bad.status, "unverified")
+            self.assertEqual(bad.status, "mismatch")
             self.assertTrue(bad.evidence.cached)
             self.assertIsNone(bad.okf_source)
 
@@ -1588,7 +1591,7 @@ class TestVerifyFile(unittest.TestCase):
             html_path.write_text(
                 "<html><head><title>SiC Sheet</title>"
                 "<meta name='citation_publication_date' content='2025-02-10'>"
-                "</head><body><p>Thermal conductivity: 490 W/m-K</p></body></html>",
+                "</head><body><p>Thermal conductivity: 490 W/m·K</p></body></html>",
                 encoding="utf-8",
             )
             verifier = SourceVerifier(cache_dir=root / "evidence")
@@ -2096,6 +2099,110 @@ class TestArxivFallback(unittest.TestCase):
                 self.assertIsNotNone(report.evidence)
                 self.assertEqual(report.evidence.referenced_count, 1)
                 self.assertEqual(report.evidence.missing_count, 0)
+
+
+class TestClaimMatchingAndChecksContract(unittest.TestCase):
+    def test_no_claims_does_not_imply_claim_verification(self) -> None:
+        from okf_kb_agent.wiki.verify import _evaluate_checks
+
+        meta = SourceMetadata(title="Sample", abstract="Value is 100 W/mK.")
+        checks, status, ok = _evaluate_checks(meta)
+        self.assertTrue(ok)
+        self.assertEqual(status, "verified")
+        self.assertFalse(checks.claims_checked)
+        self.assertIsNone(checks.content_available)
+        self.assertEqual(checks.claim_matches, {})
+
+        res = VerificationResult(
+            ok=ok,
+            status=status,
+            input="10.1000/test",
+            identifier="10.1000/test",
+            identifier_type="doi",
+            kind="paper",
+            registration_agency="crossref",
+            via="crossref",
+            retrieved_at="2026-12-29",
+            issued=None,
+            metadata=meta,
+            checks=checks,
+            evidence=EvidenceRecord(),
+        )
+        d = res.as_dict()
+        self.assertIn("claims_checked", d["checks"])
+        self.assertFalse(d["checks"]["claims_checked"])
+        self.assertIn("content_available", d["checks"])
+        self.assertIsNone(d["checks"]["content_available"])
+        self.assertEqual(d["checks"]["claim_matches"], {})
+
+    def test_empty_content_with_claims_is_mismatch_and_marks_unavailable(self) -> None:
+        from okf_kb_agent.wiki.verify import _evaluate_checks
+
+        meta = SourceMetadata(title="No Abstract", abstract="")
+        checks, status, ok = _evaluate_checks(meta, check_claim=["100 W/mK"])
+        self.assertFalse(ok)
+        self.assertEqual(status, "mismatch")
+        self.assertTrue(checks.claims_checked)
+        self.assertFalse(checks.content_available)
+        self.assertEqual(checks.claim_matches, {"100 W/mK": False})
+
+    def test_claim_sign_preservation(self) -> None:
+        from okf_kb_agent.wiki.verify import _evaluate_checks
+
+        meta_pos = SourceMetadata(title="Positive", abstract="Coefficient is 10 ppm/K.")
+        checks_neg, status_neg, ok_neg = _evaluate_checks(meta_pos, check_claim=["-10"])
+        self.assertFalse(ok_neg)
+        self.assertEqual(status_neg, "mismatch")
+        self.assertEqual(checks_neg.claim_matches, {"-10": False})
+
+        meta_neg = SourceMetadata(title="Negative", abstract="Coefficient is -10 ppm/K.")
+        checks_pos, status_pos, ok_pos = _evaluate_checks(meta_neg, check_claim=["10"])
+        self.assertFalse(ok_pos)
+        self.assertEqual(status_pos, "mismatch")
+        self.assertEqual(checks_pos.claim_matches, {"10": False})
+
+        checks_exact, status_exact, ok_exact = _evaluate_checks(meta_neg, check_claim=["-10"])
+        self.assertTrue(ok_exact)
+        self.assertEqual(status_exact, "verified")
+        self.assertEqual(checks_exact.claim_matches, {"-10": True})
+
+    def test_claim_numeric_and_token_boundaries(self) -> None:
+        from okf_kb_agent.wiki.verify import _evaluate_checks
+
+        meta = SourceMetadata(
+            title="Numbers",
+            abstract="Values: 50, 100, 1.5, 10.5, 0.10, 1200 W/m·K, 200 W/m・K., AlN ceramics.",
+        )
+        checks, status, ok = _evaluate_checks(
+            meta,
+            check_claim=[
+                "5",
+                "10",
+                "100",
+                "200 W/m·K",
+                "200 W/mK",
+                "1200 W/m·K",
+                "Al",
+                "AlN",
+            ],
+        )
+        self.assertFalse(ok)
+        self.assertEqual(status, "mismatch")
+        self.assertTrue(checks.claims_checked)
+        self.assertTrue(checks.content_available)
+        self.assertEqual(
+            checks.claim_matches,
+            {
+                "5": False,
+                "10": False,
+                "100": True,
+                "200 W/m·K": True,
+                "200 W/mK": True,
+                "1200 W/m·K": True,
+                "Al": False,
+                "AlN": True,
+            },
+        )
 
 
 if __name__ == "__main__":
