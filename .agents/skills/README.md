@@ -16,7 +16,7 @@ Precedence:
 
 1. `.agents/skills/` in the current wiki
 2. `.agents/skills/` in the nearest ancestor project
-3. `.opencode/skills/` in the nearest ancestor tooling directory
+3. `.opencode/skills/` in the nearest ancestor tooling directory (legacy compatibility fallback)
 
 Use `okf skills <wiki> --check` to validate discovery and metadata.
 Use `okf init <wiki> --skills-dir .agents/skills` to bind these skills into the

@@ -44,12 +44,29 @@ jobs:
 
       - name: Demo wiki validation
         run: |
-          uv run okf validate examples/wiki
+          uv run okf validate examples/wiki --strict-provenance
           uv run okf index examples/wiki --check
+
+      - name: Export smoke
+        run: |
+          uv run okf export examples/wiki --out "$RUNNER_TEMP/okf-export.json" --json
+          uv run okf stats examples/wiki --json > "$RUNNER_TEMP/okf-stats.json"
+          uv run python -c '
+          import json, os
+          from pathlib import Path
+          tmp = Path(os.environ["RUNNER_TEMP"])
+          exported = json.loads((tmp / "okf-export.json").read_text(encoding="utf-8"))
+          stats = json.loads((tmp / "okf-stats.json").read_text(encoding="utf-8"))
+          actual = exported["stats"]["total_notes"]
+          expected = stats["concept_count"]
+          assert actual == expected, f"total_notes mismatch: {actual} != {expected}"
+          print(f"export smoke ok: total_notes={actual}")
+          '
 
       - name: Skill discovery
         run: uv run okf skills . --skills-dir .agents/skills --check --json
 
+      # Lightweight lint: compileall + public_repo guard (no ruff dependency added).
       - name: Compile
         run: uv run python -m compileall -q src tests scripts
 

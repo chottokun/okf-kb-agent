@@ -559,7 +559,7 @@ Pattern A/B と同じ決定論的グラフ巡回へ渡します。
 
 `--skills-dir` を渡すと `*/SKILL.md` の frontmatter を読み、
 **利用可能スキル表（名前・トリガー・説明・場所）を動的生成**します。
-未指定時は `.agents/skills` と `.opencode/skills` を探索します。
+未指定時は `.agents/skills` を優先して探索し、互換フォールバックとして `.opencode/skills` も探索します。
 `--skills-dir` は繰り返し指定でき、明示した場合は祖先探索を行いません。
 同名スキルは先に指定したディレクトリが優先されます。
 
@@ -569,7 +569,7 @@ Pattern A/B と同じ決定論的グラフ巡回へ渡します。
 # 明示ディレクトリを検証（frontmatter・trigger_conditions 必須）
 uv run okf skills . --skills-dir .agents/skills --check --json
 
-# wiki からの祖先探索（.agents/skills → .opencode/skills）
+# wiki からの祖先探索（.agents/skills 優先 → 互換用 .opencode/skills）
 uv run okf skills examples/wiki --json
 ```
 
@@ -594,8 +594,8 @@ JSON 契約:
   欠けたスキル、または frontmatter が壊れたスキルがあると exit 1。
 - 壊れたスキルは黙って無視せず、`error` 付きで一覧に出す。
 - `trigger_conditions` はインラインリストでもブロックリストでもよい。
-- リポジトリ管理下の `.agents/skills/` を正本とし、個人用の
-  `.opencode/skills/` は明示的に追加バインドする。
+- リポジトリ管理下の `.agents/skills/` を正本とし、互換用の
+  `.opencode/skills/` 等を使う場合は必要に応じて明示的に追加バインドする。
 
 ### 8.2 MCP とツール契約
 
@@ -625,7 +625,7 @@ OKF_MCP_TOKEN="$(openssl rand -hex 24)" \
 | `okf_index` | 索引の検査／再生成 | あり |
 | `okf_ingest_epo` | EPO 取り込み | あり |
 
-MCP クライアント設定例（OpenCode など）:
+MCP クライアント設定例（任意の MCP 対応クライアント）:
 
 ```json
 {

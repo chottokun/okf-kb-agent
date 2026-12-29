@@ -1679,12 +1679,20 @@ def render_agents_md(skill_specs: list[dict[str, str]], *,
     return "\n".join(lines)
 
 
+DEFAULT_SKILL_DIRS: tuple[str, ...] = (".agents/skills",)
+# Legacy agent-specific directory retained only for backward compatibility.
+LEGACY_SKILL_DIRS: tuple[str, ...] = (".opencode/skills",)
+
+
 def discover_skills(root: Path, explicit: str | Path | list[str | Path] | None
                     ) -> list[dict[str, str]]:
     """Discover ``*/SKILL.md`` files and return display-ready metadata.
 
     ``explicit`` may be one directory or a list.  Explicit directories are
-    searched in order and are not mixed with ancestor discovery.
+    searched in order and are not mixed with ancestor discovery.  When
+    ``explicit`` is omitted, ancestor discovery searches the agent-neutral
+    ``.agents/skills`` directory first and falls back to the legacy
+    ``.opencode/skills`` path for backward compatibility.
     """
     candidates: list[Path] = []
     if explicit:
@@ -1696,7 +1704,7 @@ def discover_skills(root: Path, explicit: str | Path | list[str | Path] | None
                 candidates.append(candidate)
     else:
         for base in (root, *root.parents):
-            for relative in (".agents/skills", ".opencode/skills"):
+            for relative in (*DEFAULT_SKILL_DIRS, *LEGACY_SKILL_DIRS):
                 candidate = base / relative
                 if candidate.is_dir() and candidate not in candidates:
                     candidates.append(candidate)

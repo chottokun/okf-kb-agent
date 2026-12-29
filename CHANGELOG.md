@@ -63,6 +63,23 @@ semantic versioning.
   is defined in the README. The prototype viewer exporter script moved out
   of the repository (`okf export` is the supported path), and
   `scripts/run_batch.sh` no longer defaults to a specific model.
+- Decoupled `scripts/run_batch.sh` from any specific agent CLI: callers
+  must supply an explicit command after `--` or via `RUN_BATCH_CMD`
+  (`--model` and `--prompt-file` are optional generic template variables),
+  probes run only when `RUN_BATCH_PROBE_CMD` / `--probe-cmd` is set, and
+  error detection is configurable via `RUN_BATCH_ERROR_PATTERN` /
+  `--error-pattern` (default case-insensitive `(rate limit|quota|429)`).
+  Updated `kb-batch-discipline` to separate the resumability/exit-marker
+  contract from the reference directory/file layout.
+- Updated `.github/workflows/ci.yml` to run demo validation with
+  `--strict-provenance` and added an `okf export` smoke step verifying
+  `stats.total_notes` matches `okf stats --json` `concept_count` (keeping
+  lightweight `compileall` + `check_public_repo.py` linting without adding
+  dependencies).
+- Generalized skill directory discovery constants in `wiki/cli.py`
+  (`DEFAULT_SKILL_DIRS = (".agents/skills",)` primary;
+  `LEGACY_SKILL_DIRS = (".opencode/skills",)` documented as backward
+  compatibility) and updated docs/README examples accordingly.
 
 ### Added
 

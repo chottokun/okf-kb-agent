@@ -108,9 +108,7 @@ uv run python -m unittest discover -s tests -v   # offline unit test suite
 uv run python scripts/release_smoke.py           # offline CLI & MCP release smoke
 
 # 2. Initialize an OKF knowledge base and verify bound skills / contracts
-uv run okf init mywiki \
-  --skills-dir .agents/skills \
-  --skills-dir .opencode/skills
+uv run okf init mywiki --skills-dir .agents/skills
 uv run okf skills mywiki --check --json
 uv run okf schema --json
 
