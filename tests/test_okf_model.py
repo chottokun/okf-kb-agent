@@ -920,6 +920,66 @@ class ConceptTests(unittest.TestCase):
         )
 
 
+class SourceEntryMappingTests(unittest.TestCase):
+    def test_source_entry_from_mapping_verbatim_vs_normalized(self):
+        from okf_kb_agent.wiki.export import _source_entry_from_mapping
+        from okf_kb_agent.wiki.model import (
+            coerce_source_entry,
+            source_entry_from_mapping,
+        )
+        from okf_kb_agent.wiki.validate import _coerce_source_entry
+
+        arxiv_item = {
+            "resource": "https://arxiv.org/abs/2406.06484",
+            "x-okfkb-issued": "2024-06-10",
+            "x-okfkb-via": "arxiv",
+        }
+        v_entry = source_entry_from_mapping(arxiv_item, normalize_id=False)
+        self.assertEqual(v_entry.kind, "preprint")
+        self.assertEqual(v_entry.id, "https://arxiv.org/abs/2406.06484")
+        self.assertEqual(v_entry.raw, "https://arxiv.org/abs/2406.06484")
+        self.assertEqual(v_entry.attrs, {"issued": "2024-06-10", "via": "arxiv"})
+        self.assertEqual(_coerce_source_entry(arxiv_item), v_entry)
+
+        e_entry = source_entry_from_mapping(arxiv_item, normalize_id=True)
+        self.assertEqual(e_entry.kind, "preprint")
+        self.assertEqual(e_entry.id, "arXiv:2406.06484")
+        self.assertEqual(e_entry.raw, "preprint:arXiv:2406.06484")
+        self.assertEqual(_source_entry_from_mapping(arxiv_item), e_entry)
+
+        doi_item = {"resource": "https://doi.org/10.1000/xyz123"}
+        self.assertEqual(
+            coerce_source_entry(doi_item, normalize_id=True).id,
+            "10.1000/xyz123",
+        )
+        self.assertEqual(
+            coerce_source_entry(doi_item, normalize_id=False).id,
+            "https://doi.org/10.1000/xyz123",
+        )
+
+        patent_item = {"resource": "https://patents.google.com/patent/EP9999999B1"}
+        self.assertEqual(
+            coerce_source_entry(patent_item, normalize_id=True).id,
+            "EP9999999B1",
+        )
+        self.assertEqual(
+            coerce_source_entry(patent_item, normalize_id=False).id,
+            "https://patents.google.com/patent/EP9999999B1",
+        )
+
+        empty_snap = {"resource": "log.md", "x-okfkb-snapshot": "   "}
+        v_snap = _coerce_source_entry(empty_snap)
+        self.assertEqual(v_snap.kind, "ops-record")
+        self.assertIn("snapshot", v_snap.attrs)
+        self.assertEqual(v_snap.attrs["snapshot"], "")
+        e_snap = _source_entry_from_mapping(empty_snap)
+        self.assertNotIn("snapshot", e_snap.attrs)
+
+        self.assertIsNone(coerce_source_entry({"title": "no resource"}))
+        self.assertIsNone(coerce_source_entry(123))
+        with self.assertRaises(ValueError):
+            source_entry_from_mapping({"title": "no resource"})
+
 
 if __name__ == "__main__":
     unittest.main()

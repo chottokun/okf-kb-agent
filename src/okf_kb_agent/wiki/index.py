@@ -56,12 +56,33 @@ def plan_indexes(root: str | Path, *, max_entries: int = 50) -> dict[str, str]:
     return pages
 
 
+def _extra_generated_indexes(root: Path, pages: dict[str, str]) -> list[Path]:
+    """Return existing generated ``index*.md`` files not in ``pages``."""
+    extras: list[Path] = []
+    for path in sorted(root.rglob("*.md")):
+        rel = path.relative_to(root).as_posix()
+        if rel in pages or not _GENERATED_RE.match(path.name):
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")[:200]
+        except OSError:
+            continue
+        if MARKER in text:
+            extras.append(path)
+    return extras
+
+
 def write_indexes(root: str | Path, *, max_entries: int = 50) -> list[str]:
-    """Write all index pages atomically; return the relative paths written."""
+    """Write all index pages atomically and remove stale generated ones.
+
+    Returns the sorted relative paths written.
+    """
     root = Path(root)
     pages = plan_indexes(root, max_entries=max_entries)
     for rel, content in pages.items():
         _atomic_write(root / rel, content)
+    for path in _extra_generated_indexes(root, pages):
+        path.unlink(missing_ok=True)
     return sorted(pages)
 
 
@@ -74,16 +95,8 @@ def stale_indexes(root: str | Path, *, max_entries: int = 50) -> list[str]:
         target = root / rel
         if not target.exists() or target.read_text(encoding="utf-8") != content:
             stale.append(rel)
-    for path in root.rglob("*.md"):
-        rel = path.relative_to(root).as_posix()
-        if rel in pages or not _GENERATED_RE.match(path.name):
-            continue
-        try:
-            text = path.read_text(encoding="utf-8")[:200]
-        except OSError:
-            continue
-        if MARKER in text:
-            stale.append(rel)
+    for path in _extra_generated_indexes(root, pages):
+        stale.append(path.relative_to(root).as_posix())
     return sorted(set(stale))
 
 

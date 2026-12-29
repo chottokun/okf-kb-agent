@@ -344,6 +344,89 @@ class TestOkfExport(unittest.TestCase):
             self.assertEqual(res_pat["stats"]["patents"], 2)
             self.assertEqual(res_pat["stats"]["total_notes"], 2)
 
+    def test_exports_all_sections_slug_collisions_and_v03_provenance(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            kb = Path(tmpdir) / "kb-sections"
+            (kb / "concepts").mkdir(parents=True)
+            (kb / "gotchas").mkdir(parents=True)
+            (kb / "workflows").mkdir(parents=True)
+            (kb / "synergistic").mkdir(parents=True)
+
+            (kb / "concepts" / "shared.md").write_text(
+                "---\n"
+                "type: Concept\n"
+                'title: "Concept Shared"\n'
+                "basis: external\n"
+                "sources: []\n"
+                "generated:\n"
+                "  by: agent/1\n"
+                '  at: "2026-11-01"\n'
+                "verified:\n"
+                "  - by: human:reviewer\n"
+                '    at: "2026-11-02"\n'
+                'verified_at: "2026-11-02"\n'
+                "---\n"
+                "# Concept Shared\n\n"
+                "See [gotcha](../gotchas/shared.md) and [wf](../workflows/run.md).\n",
+                encoding="utf-8",
+            )
+            (kb / "gotchas" / "shared.md").write_text(
+                "---\n"
+                "type: Gotcha\n"
+                'title: "Gotcha Shared"\n'
+                "basis: model\n"
+                "verified:\n"
+                "  by: process:audit\n"
+                '  at: "2026-11-03"\n'
+                "---\n"
+                "# Gotcha Shared\n",
+                encoding="utf-8",
+            )
+            (kb / "workflows" / "run.md").write_text(
+                "---\ntype: Workflow\ntitle: \"Run\"\nbasis: ops-record\n---\n# Run\n",
+                encoding="utf-8",
+            )
+            (kb / "synergistic" / "combo.md").write_text(
+                "---\ntype: Synergistic\ntitle: \"Combo\"\nbasis: model\n---\n# Combo\n",
+                encoding="utf-8",
+            )
+
+            res = export_kb(kb, cache_dirs=[], format_version=2)
+            self.assertEqual(res["stats"]["concepts"], 4)
+            self.assertEqual(res["stats"]["total_notes"], 4)
+            by_rel = {c["rel"]: c for c in res["concepts"]}
+            self.assertEqual(
+                sorted(by_rel),
+                [
+                    "concepts/shared.md",
+                    "gotchas/shared.md",
+                    "synergistic/combo.md",
+                    "workflows/run.md",
+                ],
+            )
+            c_shared = by_rel["concepts/shared.md"]
+            self.assertEqual(c_shared["section"], "concepts")
+            self.assertEqual(c_shared["generated"], {"by": "agent/1", "at": "2026-11-01"})
+            self.assertEqual(c_shared["verified"], [{"by": "human:reviewer", "at": "2026-11-02"}])
+            self.assertEqual(c_shared["verified_at"], "2026-11-02")
+            self.assertEqual(c_shared["trust_tier"], "human-reviewed")
+            # Cross-section link to same slug resolves by rel (not treated as self-link)
+            self.assertEqual(c_shared["links"], ["shared", "run"])
+
+            g_shared = by_rel["gotchas/shared.md"]
+            self.assertEqual(g_shared["section"], "gotchas")
+            self.assertIsNone(g_shared["generated"])
+            self.assertEqual(g_shared["verified"], [{"by": "process:audit", "at": "2026-11-03"}])
+
+    def test_examples_wiki_exports_all_sections(self) -> None:
+        examples_wiki = Path(__file__).resolve().parents[1] / "examples" / "wiki"
+        if not examples_wiki.is_dir():
+            self.skipTest("examples/wiki not present")
+        res = export_kb(examples_wiki, cache_dirs=[], format_version=2)
+        self.assertEqual(res["stats"]["total_notes"], 36)
+        sections = {c["section"] for c in res["concepts"]}
+        self.assertTrue({"concepts", "gotchas", "synergistic", "workflows"}.issubset(sections))
+
 
 if __name__ == "__main__":
     unittest.main()

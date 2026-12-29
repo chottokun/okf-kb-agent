@@ -97,7 +97,7 @@ A batch — or an individual concept within it — closes as `done` **only with 
    uv run okf index <wiki> --check
    uv run okf stats <wiki> --json
    ```
-   - The `--evidence-dir` is always explicit (okf-design-conventions sections 3 and 7): use the target KB's own evidence dir. For a KB whose evidence lives in a shared repo cache (for example a patent-type KB), pass that cache path explicitly instead - `--evidence-dir data/external/source_verify`, run from the repository root. Never rely on the CWD-relative default.
+   - When omitted, `--evidence-dir` defaults to `<wiki>/evidence` if that directory exists and otherwise falls back to `data/external/source_verify`. For a KB whose evidence lives in a shared repo cache (for example a patent-type KB), always pass that cache path explicitly instead - `--evidence-dir data/external/source_verify`, run from the repository root (okf-design-conventions sections 3 and 7).
    - Gate pass criteria: `validate` exits `0` with `0` errors, `0` warnings, `0` missing cited snapshots (`[E1]`), and `0` unexplained orphan snapshots (`[E2]`); `index --check` exits `0`; `stats` reports `"broken_links": 0` and `"undeclared": 0`.
    - Index gate exception: For purely additive enrichment batches on existing notes (Phases 2–3), `uv run okf index <wiki> --check` alone is an acceptable index gate; running a full `uv run okf index <wiki>` write is required when notes are added, removed, or retitled.
 2. **Orphan & Off-Topic Hygiene Before Closing**:

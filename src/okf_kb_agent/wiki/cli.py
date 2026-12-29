@@ -111,7 +111,7 @@ def _parser() -> argparse.ArgumentParser:
         help="check evidence snapshot consistency and orphan snapshots")
     p_validate.add_argument(
         "--evidence-dir", default=None,
-        help="override evidence directory (default: data/external/source_verify)")
+        help="override evidence directory (default: <wiki>/evidence if it exists, else data/external/source_verify)")
     p_validate.add_argument("--json", action="store_true")
 
     p_search = sub.add_parser("search", help="local full-text search")
@@ -815,10 +815,7 @@ def _dispatch(args: argparse.Namespace) -> int:
             for scope, count in stats["scopes"].items():
                 print(f"  {scope}: {count}")
             basis = stats["basis"]
-            print(f"basis: external={basis['external']}  "
-                  f"model={basis['model']}  "
-                  f"mixed={basis['mixed']}  "
-                  f"undeclared={basis['undeclared']}")
+            print("basis: " + "  ".join(f"{k}={v}" for k, v in basis.items()))
         return 0
 
     if args.command == "skills":

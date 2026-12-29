@@ -21,10 +21,15 @@ from .model import (
     SourceEntry,
     WEB_SOURCE_KINDS,
     _ANY_HEADING_RE,
+    _ARXIV_RESOURCE_RE,
+    _DOI_RESOURCE_RE,
     _INLINE_CODE_RE,
     _ISO_DATE_STRICT_RE,
     _LINK_RE,
+    _PATENT_RESOURCE_RE,
     _SCHEME_RE,
+    _infer_kind_from_resource,
+    coerce_source_entry,
     extract_links,
     find_wikilinks,
     is_special,
@@ -44,61 +49,9 @@ __all__ = [
 
 STRICT_PROVENANCE_RULES = frozenset({"P2", "P4", "P5", "E1", "P9"})
 
-_ARXIV_RESOURCE_RE = re.compile(
-    r"^https?://arxiv\.org/(?:abs|pdf)/([^\s/?#]+?)(?:\.pdf)?(?:[?#].*)?$",
-    re.IGNORECASE,
-)
-_DOI_RESOURCE_RE = re.compile(
-    r"^https?://(?:dx\.)?doi\.org/(.+)$",
-    re.IGNORECASE,
-)
-_PATENT_RESOURCE_RE = re.compile(
-    r"^https?://patents\.google\.com/patent/([^/?#]+)",
-    re.IGNORECASE,
-)
-
-
-def _infer_kind_from_resource(resource: str, item: Mapping[str, Any]) -> str:
-    if "x-okfkb-snapshot" in item and not resource.startswith(("http://", "https://")):
-        return "ops-record"
-    if _ARXIV_RESOURCE_RE.match(resource):
-        return "preprint"
-    if _DOI_RESOURCE_RE.match(resource):
-        return "paper"
-    if _PATENT_RESOURCE_RE.match(resource):
-        return "patent-biblio"
-    if resource.startswith(("http://", "https://")):
-        return "web"
-    return "ops-record"
-
-
 def _coerce_source_entry(item: Any) -> SourceEntry | None:
     """Convert a legacy string or v0.3 mapping source into a :class:`SourceEntry`."""
-    if isinstance(item, str):
-        try:
-            return parse_source_entry(item)
-        except ValueError:
-            return None
-    if not isinstance(item, Mapping):
-        return None
-    resource = item.get("resource")
-    if not isinstance(resource, str) or not resource.strip():
-        return None
-    res = resource.strip()
-    raw_kind = item.get("x-okfkb-kind")
-    kind = (
-        raw_kind.strip()
-        if isinstance(raw_kind, str) and raw_kind.strip()
-        else _infer_kind_from_resource(res, item)
-    )
-    attrs: dict[str, str] = {}
-    for key in SOURCE_ATTR_KEYS:
-        ext_key = f"x-okfkb-{key}"
-        if ext_key in item and isinstance(item[ext_key], str):
-            val = item[ext_key].strip()
-            if key == "snapshot" or val:
-                attrs[key] = val
-    return SourceEntry(kind=kind, id=res, attrs=attrs, raw=res)
+    return coerce_source_entry(item, normalize_id=False)
 
 
 def _p4_keys_for_source(item: Any, parsed_entry: SourceEntry | None) -> set[str]:
@@ -1172,7 +1125,14 @@ def validate_wiki(
 
     # Pass 3: evidence checks
     if check_evidence:
-        ev_dir = Path(evidence_dir or "data/external/source_verify")
+        if evidence_dir:
+            ev_dir = Path(evidence_dir)
+        elif (root / "evidence").is_dir():
+            ev_dir = root / "evidence"
+        else:
+            from .verify import DEFAULT_CACHE_DIR
+
+            ev_dir = DEFAULT_CACHE_DIR
         ev_report, ev_warnings = validate_evidence(parsed, ev_dir)
         report.evidence = ev_report
         for rule_id, message in ev_warnings:

@@ -65,11 +65,10 @@ snapshots).
 - Snapshot bodies are NEVER `.md`: `okf validate` recursively reads every
   `.md` under a KB root as a note, so a `.md` snapshot becomes a structural
   error. Use `.txt`.
-- `check-evidence` must ALWAYS receive the target KB's `--evidence-dir`
-  explicitly. Without it, the tool defaults to `data/external/source_verify`
-  relative to the CWD and silently audits the wrong cache — a measured
-  failure mode in which every ops-record source reported `[E1]` missing
-  against another KB's cache.
+- `check-evidence` defaults to `<wiki>/evidence` when that directory exists,
+  falling back to `data/external/source_verify` relative to the CWD. Pass
+  `--evidence-dir` explicitly for shared-cache KBs (or when auditing against a
+  non-default location) so the audited directory is unambiguous.
 - Evidence placement patterns (choose per KB, record the choice):
   - **(A) KB-internal (recommended default)**: snapshots live in
     `<wiki>/evidence/`; the KB is self-contained and portable.

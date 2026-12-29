@@ -32,6 +32,7 @@ __all__ = [
     "Concept",
     "Link",
     "Section",
+    "coerce_source_entry",
     "extract_links",
     "extract_sections",
     "find_wikilinks",
@@ -44,6 +45,7 @@ __all__ = [
     "resolve_source_genre",
     "scope_from_heading",
     "scope_of",
+    "source_entry_from_mapping",
     "tokenize",
     "validate_meta",
     "write_concept",
@@ -116,6 +118,115 @@ TRANSPARENT_HEADINGS: tuple[str, ...] = (
 )
 
 _ISO_DATE_STRICT_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_ARXIV_RESOURCE_RE = re.compile(
+    r"^https?://arxiv\.org/(?:abs|pdf)/([^\s/?#]+?)(?:\.pdf)?(?:[?#].*)?$",
+    re.IGNORECASE,
+)
+_DOI_RESOURCE_RE = re.compile(
+    r"^https?://(?:dx\.)?doi\.org/(.+)$",
+    re.IGNORECASE,
+)
+_PATENT_RESOURCE_RE = re.compile(
+    r"^https?://patents\.google\.com/patent/([^/?#]+)",
+    re.IGNORECASE,
+)
+
+
+def _infer_kind_from_resource(resource: str, item: Mapping[str, Any]) -> str:
+    """Infer a source ``kind`` from a v0.3 ``resource`` string and extensions."""
+    if "x-okfkb-snapshot" in item and not resource.startswith(("http://", "https://")):
+        return "ops-record"
+    if _ARXIV_RESOURCE_RE.match(resource):
+        return "preprint"
+    if _DOI_RESOURCE_RE.match(resource):
+        return "paper"
+    if _PATENT_RESOURCE_RE.match(resource):
+        return "patent-biblio"
+    if resource.startswith(("http://", "https://")):
+        return "web"
+    return "ops-record"
+
+
+def source_entry_from_mapping(
+    raw: Mapping[str, Any],
+    *,
+    normalize_id: bool = False,
+) -> SourceEntry:
+    """Convert a v0.3 ``sources`` entry mapping into a :class:`SourceEntry`.
+
+    When ``normalize_id`` is ``False`` (validation/evidence lookup), ``id`` and
+    ``raw`` preserve the verbatim ``resource`` string and empty
+    ``x-okfkb-snapshot`` values are retained so validation can report invalid
+    keys. When ``normalize_id`` is ``True`` (legacy-keyed export), ``id`` is
+    normalized to ``arXiv:<id>``, bare DOI, or patent publication number.
+    """
+    if not isinstance(raw, Mapping):
+        raise ValueError("source entry mapping must be a mapping")
+    resource = raw.get("resource")
+    if not isinstance(resource, str) or not resource.strip():
+        raise ValueError("structured source entry missing required 'resource'")
+    res = resource.strip()
+
+    raw_kind = raw.get("x-okfkb-kind")
+    kind = (
+        raw_kind.strip()
+        if isinstance(raw_kind, str) and raw_kind.strip()
+        else _infer_kind_from_resource(res, raw)
+    )
+
+    if normalize_id:
+        m_arx = _ARXIV_RESOURCE_RE.match(res)
+        m_doi = _DOI_RESOURCE_RE.match(res)
+        m_pat = _PATENT_RESOURCE_RE.match(res)
+        if m_arx:
+            entry_id = f"arXiv:{m_arx.group(1)}"
+        elif m_doi:
+            entry_id = m_doi.group(1)
+        elif m_pat:
+            entry_id = m_pat.group(1)
+        else:
+            entry_id = res
+    else:
+        entry_id = res
+
+    attrs: dict[str, str] = {}
+    for key in SOURCE_ATTR_KEYS:
+        ext_val = raw.get(f"x-okfkb-{key}")
+        if isinstance(ext_val, str):
+            val = ext_val.strip()
+            if val or (not normalize_id and key == "snapshot"):
+                attrs[key] = val
+
+    if normalize_id:
+        raw_str = raw.get("x-okfkb-raw")
+        raw_repr = (
+            raw_str
+            if isinstance(raw_str, str) and raw_str
+            else f"{kind}:{entry_id}"
+        )
+    else:
+        raw_repr = res
+
+    return SourceEntry(kind=kind, id=entry_id, attrs=attrs, raw=raw_repr)
+
+
+def coerce_source_entry(
+    item: Any,
+    *,
+    normalize_id: bool = False,
+) -> SourceEntry | None:
+    """Convert a legacy string or v0.3 mapping source into a :class:`SourceEntry`."""
+    if isinstance(item, str):
+        try:
+            return parse_source_entry(item)
+        except ValueError:
+            return None
+    if isinstance(item, Mapping):
+        try:
+            return source_entry_from_mapping(item, normalize_id=normalize_id)
+        except ValueError:
+            return None
+    return None
 
 
 def is_transparent_heading(heading: str) -> bool:

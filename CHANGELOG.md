@@ -8,6 +8,25 @@ semantic versioning.
 
 ### Changed
 
+- Unified OKF v0.3 `sources` mapping conversion into
+  `okf_kb_agent.wiki.model` (`source_entry_from_mapping` and
+  `coerce_source_entry`, with `normalize_id` controlling verbatim vs.
+  legacy-normalized IDs), reused by both `validate.py` and `export.py`
+  while preserving existing private wrapper names.
+- `export_kb` now includes notes from all non-special sections (not only
+  `concepts/` and `patents/`), adds `rel`, `section`, `generated`, and
+  `verified` fields to exported concept objects (retaining legacy
+  `verified_at`), and resolves cross-section links by relative path.
+- `okf validate --check-evidence` without `--evidence-dir` now prefers
+  `<wiki>/evidence` when it exists and falls back to `DEFAULT_CACHE_DIR`,
+  matching `okf export`; updated CLI help and skill docs accordingly.
+- `wiki_stats` basis counts now cover all `BASIS_VALUES` (including
+  `ops-record`), counting only missing or unknown values under
+  `undeclared`; `okf stats` text output prints every basis bucket.
+- `write_indexes` now removes stale generated `index*.md` pages (bearing
+  the generator marker and absent from the planned set) so
+  `okf index` followed by `okf index --check` passes after section
+  removal or shrink without deleting non-generated files.
 - `okf validate --check-evidence` now verifies `sha256` digests for normal
   URL snapshots using the same `[E1]` `missing_sha256` / `sha256_mismatch`
   checks as explicit-snapshot and arXiv evidence (via shared

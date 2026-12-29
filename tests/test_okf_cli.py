@@ -165,11 +165,20 @@ class CliTests(unittest.TestCase):
         self.assertEqual(stats["concept_count"], 2)
         self.assertEqual(stats["pattern"], "A")
         self.assertEqual(stats["scopes"]["gotchas"], 1)
-        self.assertEqual(stats["basis"], {"external": 0, "model": 0, "mixed": 0, "undeclared": 2})
+        self.assertEqual(stats["basis"], {
+            "external": 0,
+            "model": 0,
+            "mixed": 0,
+            "ops-record": 0,
+            "undeclared": 2,
+        })
 
         code, text_out, _ = self.run_cli("stats", self.root)
         self.assertEqual(code, 0)
-        self.assertIn("basis: external=0  model=0  mixed=0  undeclared=2", text_out)
+        self.assertIn(
+            "basis: external=0  model=0  mixed=0  ops-record=0  undeclared=2",
+            text_out,
+        )
 
     def test_validate_strict_provenance_flag(self):
         write(self.root, "index.md", "# Index\n")

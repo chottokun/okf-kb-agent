@@ -1678,6 +1678,34 @@ class StrictYamlAndIndexLinkTests(unittest.TestCase):
         report = validate_wiki(self.root, check_orphans=False)
         self.assertTrue(report.ok, report.errors)
 
+    def test_default_evidence_dir_prefers_wiki_evidence_else_default_cache(self):
+        from unittest.mock import patch
+        from okf_kb_agent.wiki import verify as verify_mod
+
+        write(self.root, "index.md", "# Index\n")
+        write(self.root, "concepts/a.md", node(
+            "type: Concept\nbasis: model\n", "# A\n"))
+
+        # Without <wiki>/evidence, falls back to DEFAULT_CACHE_DIR
+        fallback_cache = Path(self.tmp.name) / "fallback_cache"
+        fallback_cache.mkdir()
+        with patch.object(verify_mod, "DEFAULT_CACHE_DIR", fallback_cache):
+            report = validate_wiki(
+                self.root, check_orphans=False, check_evidence=True
+            )
+        self.assertIsNotNone(report.evidence)
+        self.assertEqual(Path(report.evidence.evidence_dir), fallback_cache)
+
+        # With <wiki>/evidence, prefers <wiki>/evidence over DEFAULT_CACHE_DIR
+        wiki_ev = self.root / "evidence"
+        wiki_ev.mkdir()
+        with patch.object(verify_mod, "DEFAULT_CACHE_DIR", fallback_cache):
+            report2 = validate_wiki(
+                self.root, check_orphans=False, check_evidence=True
+            )
+        self.assertIsNotNone(report2.evidence)
+        self.assertEqual(Path(report2.evidence.evidence_dir), wiki_ev)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,12 +13,13 @@ from .frontmatter import FrontmatterError, parse_frontmatter
 from .model import (
     EXPORT_FORMAT_VERSIONS,
     EXPORT_SCOPES,
-    SOURCE_ATTR_KEYS,
     SourceEntry,
+    _extract_provenance_events,
     extract_links,
     is_special,
     parse_source_entry,
     resolve_source_genre,
+    source_entry_from_mapping,
     trust_tier,
 )
 
@@ -36,62 +37,11 @@ _ATOM_NS = {
 }
 _SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _JST = timezone(timedelta(hours=9))
-_ARXIV_RESOURCE_RE = re.compile(
-    r"^https?://arxiv\.org/(?:abs|pdf)/([^\s/?#]+?)(?:\.pdf)?(?:[?#].*)?$",
-    re.IGNORECASE,
-)
-_DOI_RESOURCE_RE = re.compile(
-    r"^https?://(?:dx\.)?doi\.org/(.+)$",
-    re.IGNORECASE,
-)
-_PATENT_RESOURCE_RE = re.compile(
-    r"^https?://patents\.google\.com/patent/([^/?#]+)",
-    re.IGNORECASE,
-)
 
 
 def _source_entry_from_mapping(raw: Mapping[str, Any]) -> SourceEntry:
     """Convert a v0.3 ``sources`` entry mapping into a legacy-keyed :class:`SourceEntry`."""
-    resource = raw.get("resource")
-    if not isinstance(resource, str) or not resource.strip():
-        raise ValueError("structured source entry missing required 'resource'")
-    res = resource.strip()
-
-    raw_kind = raw.get("x-okfkb-kind")
-    if isinstance(raw_kind, str) and raw_kind.strip():
-        kind = raw_kind.strip()
-    elif _ARXIV_RESOURCE_RE.match(res):
-        kind = "preprint"
-    elif _DOI_RESOURCE_RE.match(res):
-        kind = "paper"
-    elif _PATENT_RESOURCE_RE.match(res):
-        kind = "patent-biblio"
-    elif res.startswith(("http://", "https://")):
-        kind = "web"
-    else:
-        kind = "ops-record"
-
-    m_arx = _ARXIV_RESOURCE_RE.match(res)
-    m_doi = _DOI_RESOURCE_RE.match(res)
-    m_pat = _PATENT_RESOURCE_RE.match(res)
-    if m_arx:
-        legacy_id = f"arXiv:{m_arx.group(1)}"
-    elif m_doi:
-        legacy_id = m_doi.group(1)
-    elif m_pat:
-        legacy_id = m_pat.group(1)
-    else:
-        legacy_id = res
-
-    attrs: dict[str, str] = {}
-    for key in SOURCE_ATTR_KEYS:
-        val = raw.get(f"x-okfkb-{key}")
-        if isinstance(val, str) and val.strip():
-            attrs[key] = val.strip()
-
-    raw_str = raw.get("x-okfkb-raw")
-    raw_repr = raw_str if isinstance(raw_str, str) and raw_str else f"{kind}:{legacy_id}"
-    return SourceEntry(kind=kind, id=legacy_id, attrs=attrs, raw=raw_repr)
+    return source_entry_from_mapping(raw, normalize_id=True)
 
 
 def _safe_cache_stem(raw_id: str) -> str:
@@ -122,6 +72,59 @@ def _ordered_markdown_files(folder_dir: Path, *, exclude_index: bool = True) -> 
         if name not in seen:
             ordered.append(path)
     return ordered
+
+
+def _collect_kb_notes(
+    kb_path: Path,
+) -> tuple[list[tuple[Path, str, str]], list[Path]]:
+    """Collect all non-special Markdown notes grouped into concept entries and patent files.
+
+    Preserves ``concepts/`` first (ordered by ``concepts/index.md``), followed by
+    other non-``patents`` sections in sorted order, and finally root-level notes.
+    Nested notes under any section are included deterministically by relative path.
+    """
+    if not kb_path.is_dir():
+        return [], []
+
+    by_section: dict[str, dict[str, Path]] = {}
+    for path in sorted(kb_path.rglob("*.md")):
+        rel = path.relative_to(kb_path).as_posix()
+        if is_special(rel):
+            continue
+        section = rel.split("/", 1)[0] if "/" in rel else ""
+        by_section.setdefault(section, {})[rel] = path
+
+    def _order_section(section: str, items: dict[str, Path]) -> list[tuple[Path, str, str]]:
+        ordered: list[tuple[Path, str, str]] = []
+        seen: set[str] = set()
+        index_rel = f"{section}/index.md" if section else "index.md"
+        index_path = kb_path / index_rel
+        if index_path.is_file():
+            index_text = index_path.read_text(encoding="utf-8", errors="replace")
+            for link in extract_links(index_text, index_rel):
+                target = (link.resolved or link.target).split("#", 1)[0].split("?", 1)[0]
+                if target in items and target not in seen:
+                    ordered.append((items[target], target, section))
+                    seen.add(target)
+        for rel, path in sorted(items.items()):
+            if rel not in seen:
+                ordered.append((path, rel, section))
+        return ordered
+
+    concept_entries: list[tuple[Path, str, str]] = []
+    if "concepts" in by_section:
+        concept_entries.extend(_order_section("concepts", by_section["concepts"]))
+    for section in sorted(by_section):
+        if section in ("concepts", "patents", ""):
+            continue
+        concept_entries.extend(_order_section(section, by_section[section]))
+    if "" in by_section:
+        concept_entries.extend(_order_section("", by_section[""]))
+
+    patent_files = [
+        path for path, _, _ in _order_section("patents", by_section.get("patents", {}))
+    ]
+    return concept_entries, patent_files
 
 
 def _parse_year(issued: str | None) -> int | None:
@@ -409,9 +412,9 @@ def export_kb(
         if c_path.is_dir() and c_path not in search_caches:
             search_caches.append(c_path)
 
-    concept_files = _ordered_markdown_files(kb_path / "concepts", exclude_index=True)
-    patent_files = _ordered_markdown_files(kb_path / "patents", exclude_index=True)
-    concept_slugs = {p.stem for p in concept_files}
+    concept_entries, patent_files = _collect_kb_notes(kb_path)
+    concept_rels = {rel for _, rel, _ in concept_entries}
+    concept_slugs = {p.stem for p, _, _ in concept_entries}
 
     concepts: list[dict[str, Any]] = []
     concept_links: dict[str, list[str]] = {}
@@ -426,12 +429,12 @@ def export_kb(
             seen_warnings.add(msg)
             warnings.append(msg)
 
-    for p in concept_files:
+    for p, rel_path, section in concept_entries:
         fm, body = _parse_note(p)
         slug = p.stem
         links: list[str] = []
         patent_links: list[str] = []
-        for link in extract_links(body, f"concepts/{p.name}"):
+        for link in extract_links(body, rel_path):
             if link.external:
                 continue
             target = (link.resolved or link.target).split("#", 1)[0].split("?", 1)[0]
@@ -444,6 +447,9 @@ def export_kb(
                     lst.append(slug)
                 if base not in patent_links:
                     patent_links.append(base)
+            elif target in concept_rels:
+                if target != rel_path and base not in links:
+                    links.append(base)
             elif base in concept_slugs and base != slug and base not in links:
                 links.append(base)
 
@@ -514,8 +520,11 @@ def export_kb(
         if scope == "patents":
             continue
 
+        gen_event, ver_events = _extract_provenance_events(fm)
         concept_obj: dict[str, Any] = {
             "slug": slug,
+            "rel": rel_path,
+            "section": section,
             "type": fm.get("type"),
             "title": fm.get("title"),
             "description": fm.get("description"),
@@ -523,6 +532,8 @@ def export_kb(
             "scope": fm.get("scope"),
             "basis": fm.get("basis"),
             "sources_count": len(raw_sources),
+            "generated": gen_event.to_dict() if gen_event else None,
+            "verified": [ev.to_dict() for ev in ver_events],
             "verified_at": fm.get("verified_at"),
             "trust_tier": trust_tier(fm),
             "links": links,

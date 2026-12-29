@@ -112,6 +112,31 @@ class IndexTests(unittest.TestCase):
         self.assertTrue(written.startswith(raw_fm))
         self.assertEqual(stale_indexes(self.root, max_entries=10), [])
 
+    def test_write_indexes_removes_stale_generated_pages_only(self):
+        # Generate paginated patents/index-2.md and workflows/index.md
+        write_indexes(self.root, max_entries=2)
+        self.assertTrue((self.root / "patents/index-2.md").exists())
+        self.assertTrue((self.root / "workflows/index.md").exists())
+
+        # Create a non-generated index file in an empty dir (must be kept)
+        manual = self.root / "manual/index.md"
+        manual.parent.mkdir(parents=True, exist_ok=True)
+        manual.write_text("# Hand-maintained index\n", encoding="utf-8")
+
+        # Shrink patents (no longer needs index-2.md) and remove workflows
+        (self.root / "patents/Gamma.md").unlink()
+        (self.root / "workflows/Coat.md").unlink()
+
+        stale_before = stale_indexes(self.root, max_entries=2)
+        self.assertIn("patents/index-2.md", stale_before)
+        self.assertIn("workflows/index.md", stale_before)
+
+        write_indexes(self.root, max_entries=2)
+        self.assertFalse((self.root / "patents/index-2.md").exists())
+        self.assertFalse((self.root / "workflows/index.md").exists())
+        self.assertTrue(manual.exists())
+        self.assertEqual(stale_indexes(self.root, max_entries=2), [])
+
 
 if __name__ == "__main__":
     unittest.main()

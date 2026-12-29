@@ -459,7 +459,7 @@ def tool_specs() -> list[dict[str, Any]]:
 def wiki_stats(root: str | Path) -> dict[str, Any]:
     """Compute the stats payload shared by ``okf stats`` and MCP."""
     from .graph import build_graph
-    from .model import iter_concepts
+    from .model import BASIS_VALUES, iter_concepts
     from .search import pattern_for
 
     parse_errors: list[tuple[str, str]] = []
@@ -467,9 +467,10 @@ def wiki_stats(root: str | Path) -> dict[str, Any]:
     graph = build_graph(root)
     types = Counter(concept.type or "(none)" for concept in concepts)
     scopes = Counter(concept.scope for concept in concepts)
-    basis_counts = {"external": 0, "model": 0, "mixed": 0, "undeclared": 0}
+    basis_counts = {value: 0 for value in BASIS_VALUES}
+    basis_counts["undeclared"] = 0
     for concept in concepts:
-        if concept.basis in ("external", "model", "mixed"):
+        if concept.basis in BASIS_VALUES:
             basis_counts[concept.basis] += 1
         else:
             basis_counts["undeclared"] += 1

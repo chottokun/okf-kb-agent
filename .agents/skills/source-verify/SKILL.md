@@ -75,9 +75,8 @@ uv run okf verify-source "https://example.com/unadopted.html" \
   --orphan-reason "数値なし（定性的記述のみ）のため不採用"
 
 # Audit evidence snapshots and provenance consistency during batch completion
-# (--evidence-dir names the target KB's own evidence dir; without it the audit
-# silently checks the default shared cache data/external/source_verify -
-# see okf-design-conventions section 3. Shared-cache KBs pass that path explicitly.)
+# (--evidence-dir defaults to <wiki>/evidence if it exists, else data/external/source_verify;
+# pass it explicitly for shared-cache KBs - see okf-design-conventions section 3.)
 uv run okf validate <wiki> --strict-provenance --check-evidence --evidence-dir <wiki>/evidence --json
 ```
 
@@ -96,6 +95,6 @@ uv run okf validate <wiki> --strict-provenance --check-evidence --evidence-dir <
 2. **Block-Local Grounding**: Ground claims in note sections. When multiple sources agree, cite them together. When values diverge, record both with measurement conditions in a note footnote.
 3. **Tier-4 Attribution**: For papers without DOI/arXiv, record the entry mapping (`id`, `resource: <url>`, `x-okfkb-kind: web`, optional `x-okfkb-issued`, `x-okfkb-retrieved: YYYY-MM-DD`, `x-okfkb-via: web`) and explicitly name the publisher or bulletin in the note text so readers can assess authority.
 4. **Recording Rejection Reasons (Orphan Triage)**: When a fetched snapshot is not adopted into any note's `sources:` (e.g. because of qualitative-only descriptions or lack of quantitative figures), record an objective `orphan_reason` in `.meta.json` using `okf verify-source <url> --orphan-reason "<reason>"`. This prevents unexplained orphan warnings (`[E2]`) during `okf validate --check-evidence`.
-5. **Evidence Audit Gate**: At the end of any knowledge base update or ingestion batch, run `okf validate <wiki> --strict-provenance --check-evidence --evidence-dir <wiki>/evidence` as the completion gate to ensure all cited web sources have active snapshots (`[E1]`) and all unreferenced snapshots are documented (`[E2]`). The `--evidence-dir` must name the target KB's own evidence dir (okf-design-conventions sections 3 and 7); for a shared-cache KB pass its cache path explicitly (`--evidence-dir data/external/source_verify` from the repository root). Omitting it silently audits the CWD-default cache instead of the KB's evidence. For multi-concept batches, orchestrate staging, evidence gates, and staged delegation via `.agents/skills/kb-batch-discipline/SKILL.md`.
+5. **Evidence Audit Gate**: At the end of any knowledge base update or ingestion batch, run `okf validate <wiki> --strict-provenance --check-evidence --evidence-dir <wiki>/evidence` as the completion gate to ensure all cited web sources have active snapshots (`[E1]`) and all unreferenced snapshots are documented (`[E2]`). Omitting `--evidence-dir` defaults to `<wiki>/evidence` when that directory exists and otherwise falls back to `data/external/source_verify`; for a shared-cache KB always pass its cache path explicitly (`--evidence-dir data/external/source_verify` from the repository root). For multi-concept batches, orchestrate staging, evidence gates, and staged delegation via `.agents/skills/kb-batch-discipline/SKILL.md`.
 
 > **Writing convention**: Keep public-repo docs and skills environment-neutral — no local/home paths, specific KB names, hostnames, personal names, or required operational topologies. Label concrete setups as examples; site-specific details belong in the harness layer or operations records.
