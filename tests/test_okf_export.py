@@ -427,6 +427,32 @@ class TestOkfExport(unittest.TestCase):
         sections = {c["section"] for c in res["concepts"]}
         self.assertTrue({"concepts", "gotchas", "synergistic", "workflows"}.issubset(sections))
 
+    def test_paginated_index_order_is_respected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            kb = Path(tmp) / "kb"
+            cdir = kb / "concepts"
+            cdir.mkdir(parents=True)
+            for slug in ("alpha", "beta", "gamma", "delta"):
+                (cdir / f"{slug}.md").write_text(
+                    f'---\ntype: Concept\ntitle: "{slug.title()}"\nbasis: model\n---\n# {slug}\n',
+                    encoding="utf-8",
+                )
+            (cdir / "index.md").write_text(
+                "# concepts\n\n- [Delta](delta.md)\n\n[More](index-2.md)\n",
+                encoding="utf-8",
+            )
+            (cdir / "index-2.md").write_text(
+                "# concepts\n\n- [Gamma](gamma.md)\n- [Beta](beta.md)\n\n[More](index-10.md)\n",
+                encoding="utf-8",
+            )
+            (cdir / "index-10.md").write_text(
+                "# concepts\n\n- [Alpha](alpha.md)\n",
+                encoding="utf-8",
+            )
+            res = export_kb(kb, cache_dirs=[], format_version=2)
+            slugs = [c["slug"] for c in res["concepts"]]
+            self.assertEqual(slugs, ["delta", "gamma", "beta", "alpha"])
+
 
 if __name__ == "__main__":
     unittest.main()

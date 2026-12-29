@@ -48,8 +48,26 @@ def _safe_cache_stem(raw_id: str) -> str:
     return _SAFE_NAME_RE.sub("_", raw_id.strip())
 
 
+_INDEX_PAGE_RE = re.compile(r"^index(?:-(\d+))?\.md$")
+
+
+def _iter_index_pages(folder_dir: Path) -> list[Path]:
+    """Return ``index.md``, ``index-2.md``, ``index-3.md``, ... in page order."""
+    if not folder_dir.is_dir():
+        return []
+    pages: list[tuple[int, Path]] = []
+    for path in folder_dir.glob("index*.md"):
+        match = _INDEX_PAGE_RE.match(path.name)
+        if not match:
+            continue
+        page_num = int(match.group(1)) if match.group(1) else 1
+        pages.append((page_num, path))
+    pages.sort(key=lambda item: item[0])
+    return [path for _, path in pages]
+
+
 def _ordered_markdown_files(folder_dir: Path, *, exclude_index: bool = True) -> list[Path]:
-    """Return markdown files ordered by first link appearance in ``index.md``, then filename."""
+    """Return markdown files ordered by first link appearance in ``index*.md``, then filename."""
     if not folder_dir.is_dir():
         return []
     candidates = {
@@ -59,10 +77,10 @@ def _ordered_markdown_files(folder_dir: Path, *, exclude_index: bool = True) -> 
     }
     ordered: list[Path] = []
     seen: set[str] = set()
-    index_path = folder_dir / "index.md"
-    if index_path.is_file():
+    for index_path in _iter_index_pages(folder_dir):
+        index_rel = f"{folder_dir.name}/{index_path.name}"
         index_text = index_path.read_text(encoding="utf-8", errors="replace")
-        for link in extract_links(index_text, f"{folder_dir.name}/index.md"):
+        for link in extract_links(index_text, index_rel):
             target = (link.resolved or link.target).split("#", 1)[0].split("?", 1)[0]
             name = target.rsplit("/", 1)[-1]
             if name in candidates and name not in seen:
@@ -79,7 +97,7 @@ def _collect_kb_notes(
 ) -> tuple[list[tuple[Path, str, str]], list[Path]]:
     """Collect all non-special Markdown notes grouped into concept entries and patent files.
 
-    Preserves ``concepts/`` first (ordered by ``concepts/index.md``), followed by
+    Preserves ``concepts/`` first (ordered by ``concepts/index*.md``), followed by
     other non-``patents`` sections in sorted order, and finally root-level notes.
     Nested notes under any section are included deterministically by relative path.
     """
@@ -97,9 +115,9 @@ def _collect_kb_notes(
     def _order_section(section: str, items: dict[str, Path]) -> list[tuple[Path, str, str]]:
         ordered: list[tuple[Path, str, str]] = []
         seen: set[str] = set()
-        index_rel = f"{section}/index.md" if section else "index.md"
-        index_path = kb_path / index_rel
-        if index_path.is_file():
+        folder_dir = kb_path / section if section else kb_path
+        for index_path in _iter_index_pages(folder_dir):
+            index_rel = f"{section}/{index_path.name}" if section else index_path.name
             index_text = index_path.read_text(encoding="utf-8", errors="replace")
             for link in extract_links(index_text, index_rel):
                 target = (link.resolved or link.target).split("#", 1)[0].split("?", 1)[0]
