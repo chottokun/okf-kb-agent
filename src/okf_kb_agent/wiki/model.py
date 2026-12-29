@@ -54,6 +54,8 @@ __all__ = [
 OKF_FORMAT_VERSION = "0.3"
 SUPPORTED_OKF_VERSIONS: tuple[str, ...] = ("0.2", "0.3")
 
+# Legacy/opt-in heuristic weights for weighted graph traversal (WikiGraph.traverse).
+# Unweighted structural traversal (`okf neighbors`) does not use these weights.
 SCOPE_WEIGHTS: dict[str, float] = {
     "taxonomy": 1.0,
     "workflow": 1.2,

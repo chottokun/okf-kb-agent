@@ -135,7 +135,7 @@ verified:                    # 検証イベント列（[{by, at}]）
   - `kind` 語彙（`x-okfkb-kind`）と陳腐化プロファイル:
     - 不変層: `patent-biblio`（特許書誌）, `patent-claims`（特許クレーム）, `paper`（査読論文）, `standard`（標準・規格）
     - 版管理層: `datasheet`（データシート）, `product-page`（製品ページ）, `patent-legal`（法的状態）
-    - 揮発層（3年経過で P8 警告）: `press-release`（プレスリリース）, `news`（報道記事）, `preprint`（プレプリント）
+    - 揮発層（`--stale-days N` 指定時に経過日数で P8 警告）: `press-release`（プレスリリース）, `news`（報道記事）, `preprint`（プレプリント）
     - その他: `patent-family`（ファミリー情報・スタブ用）, `web`（一般Web）, `manual`（人手入力）, `ops-record`（内部記録）, `local-file`（ローカル素材）, `computational-screening`（計算スクリーニング結果）
     - Web 系（`datasheet`, `product-page`, `press-release`, `standard`, `news`, `web`, `manual`）は `x-okfkb-retrieved`（`YYYY-MM-DD`）が必須（P6）。`ops-record` は内部記録のため `x-okfkb-retrieved` は不要です。
 - **`generated` / `verified`**:
@@ -352,7 +352,7 @@ uv run okf neighbors mywiki paged-attention --hops 2 --direction both --top-n 20
 | **構文・構造エラー (`validate_meta`)** | `type` 欠落、不正型、不正日付、未知の `scope`、`sources` 文法違反、リンク切れ、Wiki ルート脱出 | エラー（exit 1） | エラー（exit 1） |
 | **自己矛盾・拡張検証ルール (`P2`, `P4`, `P5`, `P9`)** | P2（external/mixed なのに sources も外部リンクも無し）、P4（未検証マーカー外のブロック局所裏付け欠落）、P5（external なのに未検証マーカー含有）、P9（未知の basis 値） | 警告（exit 0） | **エラー昇格（exit 1）** |
 | **証跡整合ルール (`E1`)**（`--check-evidence` 指定時） | E1（参照スナップショット・証跡の欠落・破損・墓石参照） | 警告（exit 0） | **エラー昇格（exit 1）** |
-| **品質・時点警告 (`P1`, `P3`, `P6`, `P7`, `P8`)** | P1（basis 未指定）、P3（external なのに `verified` イベント無し；移行期は `x-okfkb-verified-at` / `verified_at` も受理）、P6（Web 系 sources の `x-okfkb-retrieved` 欠落）、P7（未知の source kind）、P8（揮発性ニュース出典の3年経過）、孤立ノード、index.md 欠落 | 警告（exit 0） | 警告（exit 0） |
+| **品質・時点警告 (`P1`, `P3`, `P6`, `P7`, `P8`)** | P1（basis 未指定）、P3（external なのに `verified` イベント無し；移行期は `x-okfkb-verified-at` / `verified_at` も受理）、P6（Web 系 sources の `x-okfkb-retrieved` 欠落）、P7（未知の source kind）、P8（揮発性出典の経過日数チェック；既定は無効で `--stale-days N` 指定時のみ有効）、孤立ノード、index.md 欠落 | 警告（exit 0） | 警告（exit 0；`--fail-on RULE` で個別にエラー昇格可） |
 | **証跡監査警告 (`E2`, `E3`)**（`--check-evidence` 指定時） | E2（理由未記録の孤立スナップショット）、E3（メタデータ欠落ファイルまたは本体欠損ファイル） | 警告（exit 0） | 警告（exit 0） |
 | **レガシー証跡警告 (`E4`)**（`--check-evidence` 指定時） | E4（サイドカー未作成のレガシー arXiv 証跡 = 検証不能・破損ではない） | 警告（exit 0） | 警告（exit 0・昇格対象外） |
 

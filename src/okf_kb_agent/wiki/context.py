@@ -90,6 +90,9 @@ def has_constraint_violation(
     ``INCOMPATIBLE_EXPLICIT`` is an unconditional hard stop.  Soft constraints
     use ``INCOMPATIBLE_WITH: windows, gpu`` or ``NOT_FOR: production`` and are
     triggered when a listed term occurs in the query.
+
+    Note: Gotchas constraint pruning is a legacy/opt-in heuristic.  Passing
+    ``constraint_markers=None`` to :class:`ContextResolver` disables it.
     """
     if not gotchas_text:
         return False
@@ -153,7 +156,12 @@ class ContextBundle:
 
 
 class ContextResolver:
-    """Deterministic context assembly with heading weights and Gotchas pruning."""
+    """Deterministic context assembly with heading weights and Gotchas pruning.
+
+    Both ``scope_weights`` (via ``SCOPE_WEIGHTS``) and Gotchas pruning are
+    legacy/opt-in heuristics retained for backwards compatibility.  Pass
+    ``constraint_markers=None`` to disable Gotchas pruning.
+    """
 
     def __init__(
         self,
@@ -165,7 +173,7 @@ class ContextResolver:
         damping_factor: float = 0.85,
         token_limit: int = PHASE_TOKEN_BUDGETS["phase3"],
         min_relevance: float = 0.05,
-        constraint_markers: tuple[str, ...] | list[str] = (
+        constraint_markers: tuple[str, ...] | list[str] | None = (
             DEFAULT_CONSTRAINT_MARKERS),
     ):
         self.root = Path(root)
@@ -175,7 +183,9 @@ class ContextResolver:
         self.gamma = damping_factor
         self.token_limit = token_limit
         self.min_relevance = min_relevance
-        self.constraint_markers = tuple(constraint_markers)
+        self.constraint_markers = (
+            None if constraint_markers is None else tuple(constraint_markers)
+        )
 
     def _gotchas_text(self, concept: Concept) -> str:
         sections = [section for section in extract_sections(concept.body)
@@ -216,11 +226,12 @@ class ContextResolver:
         pruned: list[str] = []
         for hit in hits:
             concept = self.graph.nodes[hit.node]
-            gotchas = self._gotchas_text(concept)
-            if has_constraint_violation(
-                    query, gotchas, markers=self.constraint_markers):
-                pruned.append(hit.node)
-                continue
+            if self.constraint_markers is not None:
+                gotchas = self._gotchas_text(concept)
+                if has_constraint_violation(
+                        query, gotchas, markers=self.constraint_markers):
+                    pruned.append(hit.node)
+                    continue
             ranked.append(ContextNode(
                 node=hit.node, score=hit.score, depth=hit.depth,
                 title=concept.title, text=concept.body))

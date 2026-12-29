@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -40,6 +40,7 @@ from .model import (
 
 __all__ = [
     "EvidenceReport",
+    "KNOWN_VALIDATION_RULES",
     "STRICT_PROVENANCE_RULES",
     "ValidationReport",
     "validate_evidence",
@@ -48,6 +49,30 @@ __all__ = [
 ]
 
 STRICT_PROVENANCE_RULES = frozenset({"P2", "P4", "P5", "E1", "P9"})
+KNOWN_VALIDATION_RULES = frozenset({
+    "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9",
+    "E1", "E2", "E3", "E4",
+})
+
+
+def _normalize_fail_on(fail_on: Iterable[str] | str | None) -> frozenset[str]:
+    """Parse repeatable/comma-separated validation rule IDs and reject unknowns."""
+    if fail_on is None:
+        return frozenset()
+    raw_items: Iterable[str] = [fail_on] if isinstance(fail_on, str) else fail_on
+    normalized: set[str] = set()
+    for item in raw_items:
+        for part in str(item).split(","):
+            rule = part.strip().upper()
+            if rule:
+                normalized.add(rule)
+    unknown = normalized - KNOWN_VALIDATION_RULES
+    if unknown:
+        raise ValueError(
+            f"unknown validation rule(s): {', '.join(sorted(unknown))} "
+            f"(known: {', '.join(sorted(KNOWN_VALIDATION_RULES))})"
+        )
+    return frozenset(normalized)
 
 def _coerce_source_entry(item: Any) -> SourceEntry | None:
     """Convert a legacy string or v0.3 mapping source into a :class:`SourceEntry`."""
@@ -420,8 +445,15 @@ def validate_provenance(
     parsed: dict[str, tuple[dict[str, Any], str, list[Any]]],
     *,
     today: date | None = None,
+    stale_days: int | None = None,
 ) -> list[tuple[str, str]]:
-    """Validate OKF provenance rules (P1..P8), returning (rule_id, message)."""
+    """Validate OKF provenance rules (P1..P9), returning (rule_id, message).
+
+    P8 (volatile-source age check) is disabled unless the caller supplies
+    ``stale_days`` (non-negative integer threshold in days).
+    """
+    if stale_days is not None and stale_days < 0:
+        raise ValueError("stale_days must be >= 0")
     ref_today = today or date.today()
     warnings: list[tuple[str, str]] = []
 
@@ -515,8 +547,8 @@ def validate_provenance(
                     ("P7", f"{rel}: [P7] unknown source kind: {entry.kind}")
                 )
 
-        # P8
-        if basis in ("external", "mixed") and valid_sources:
+        # P8 (opt-in: caller supplies stale_days threshold)
+        if stale_days is not None and basis in ("external", "mixed") and valid_sources:
             if all(entry.kind in NEWS_SOURCE_KINDS for entry in valid_sources):
                 dates: list[date] = []
                 for entry in valid_sources:
@@ -528,10 +560,10 @@ def validate_provenance(
                             pass
                 if dates:
                     latest_source_date = max(dates)
-                    if (ref_today - latest_source_date).days >= 1095:
-                        if verified_date is None or (ref_today - verified_date).days >= 1095:
+                    if (ref_today - latest_source_date).days >= stale_days:
+                        if verified_date is None or (ref_today - verified_date).days >= stale_days:
                             warnings.append(
-                                ("P8", f"{rel}: [P8] volatile sources ({latest_source_date.isoformat()}) are >= 3 years old as of {ref_today.isoformat()}")
+                                ("P8", f"{rel}: [P8] volatile sources ({latest_source_date.isoformat()}) are >= {stale_days} days old as of {ref_today.isoformat()}")
                             )
 
         # P9
@@ -1005,10 +1037,17 @@ def validate_wiki(
     *,
     check_orphans: bool = True,
     today: date | None = None,
+    stale_days: int | None = None,
     strict_provenance: bool = False,
+    fail_on: Iterable[str] | str | None = None,
     check_evidence: bool = False,
     evidence_dir: str | Path | None = None,
 ) -> ValidationReport:
+    if stale_days is not None and stale_days < 0:
+        raise ValueError("stale_days must be >= 0")
+    promoted_rules = set(_normalize_fail_on(fail_on))
+    if strict_provenance:
+        promoted_rules.update(STRICT_PROVENANCE_RULES)
     root = Path(root)
     report = ValidationReport()
     root_index = root / "index.md"
@@ -1116,9 +1155,9 @@ def validate_wiki(
                 report.warnings.append(f"orphan concept (no links): {rel}")
 
     # Pass 2: provenance checks
-    prov_results = validate_provenance(parsed, today=today)
+    prov_results = validate_provenance(parsed, today=today, stale_days=stale_days)
     for rule_id, message in prov_results:
-        if strict_provenance and rule_id in STRICT_PROVENANCE_RULES:
+        if rule_id in promoted_rules:
             report.errors.append(message)
         else:
             report.warnings.append(message)
@@ -1136,7 +1175,7 @@ def validate_wiki(
         ev_report, ev_warnings = validate_evidence(parsed, ev_dir)
         report.evidence = ev_report
         for rule_id, message in ev_warnings:
-            if strict_provenance and rule_id in STRICT_PROVENANCE_RULES:
+            if rule_id in promoted_rules:
                 report.errors.append(message)
             else:
                 report.warnings.append(message)

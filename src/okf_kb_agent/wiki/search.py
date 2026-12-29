@@ -645,7 +645,7 @@ def _score(
                 term_matched = True
                 term_matches.append({"field": "body", "kind": default_kind, "points": pts, "count": cnt})
 
-            # Inflectional stem match (0.8x)
+            # Inflectional stem match (0.8x; legacy Pattern A field-scoring heuristic)
             if term_stem:
                 if term not in title_l and _field_has_stem(title_l, term_stem):
                     pts = 20.0 * 0.8
@@ -865,8 +865,10 @@ def pattern_for(node_count: int,
                 synonym_failure_rate: float | None = None) -> str:
     """Recommend Pattern A, B or C for a wiki and retrieval quality.
 
-    A known synonym-expansion failure rate above 15% is a Pattern C signal even
-    for a small wiki; otherwise size thresholds keep the decision predictable.
+    Legacy heuristic recommendation: a known synonym-expansion failure rate
+    above 15% suggests Pattern C even for a small wiki; otherwise size
+    thresholds (500 / 2000 nodes) provide a predictable guideline rather than
+    a hard requirement.
     """
     if synonym_failure_rate is not None:
         if not 0.0 <= synonym_failure_rate <= 1.0:

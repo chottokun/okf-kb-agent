@@ -415,11 +415,21 @@ class ValidationTests(unittest.TestCase):
             "# Verified\n",
         ))
 
-        report = validate_wiki(self.root, today=date(2026, 11, 7))
+        # Default: P8 is disabled (no hardcoded 1095-day judgment)
+        default_report = validate_wiki(self.root, today=date(2026, 11, 7))
+        self.assertFalse(any("[P8]" in w for w in default_report.warnings))
+
+        # Caller-specified threshold: P8 fires when >= stale_days old
+        report = validate_wiki(self.root, today=date(2026, 11, 7), stale_days=1095)
         self.assertTrue(any("old_news.md: [P8]" in w for w in report.warnings))
+        self.assertTrue(any(">= 1095 days old" in w for w in report.warnings))
         self.assertFalse(any("fresh_news.md: [P8]" in w for w in report.warnings))
         self.assertFalse(any("mixed_kinds.md: [P8]" in w for w in report.warnings))
         self.assertFalse(any("verified_news.md: [P8]" in w for w in report.warnings))
+
+        # Negative threshold rejected
+        with self.assertRaises(ValueError):
+            validate_wiki(self.root, today=date(2026, 11, 7), stale_days=-1)
 
     def test_strict_provenance_promotes_p2_p4_p5_to_errors(self):
         write(self.root, "index.md", "# Index\n")
@@ -1705,6 +1715,121 @@ class StrictYamlAndIndexLinkTests(unittest.TestCase):
             )
         self.assertIsNotNone(report2.evidence)
         self.assertEqual(Path(report2.evidence.evidence_dir), wiki_ev)
+
+    def test_validate_fail_on_promotes_selected_rules_and_rejects_unknown(self):
+        write(self.root, "index.md", "# Index\n")
+        # P1: missing basis
+        write(self.root, "p1.md", node("type: Concept\n", "# P1\n"))
+        # P3: external without verified event
+        write(self.root, "p3.md", node(
+            "type: Concept\nbasis: external\nsources: ['patent-biblio:EP1']\n",
+            "# P3\n",
+        ))
+        # P6: web source missing retrieved
+        write(self.root, "p6.md", node(
+            "type: Concept\nbasis: external\nsources: ['web:https://ex.com']\nverified_at: '2026-11-07'\n",
+            "# P6\n",
+        ))
+        # P2: external without sources (promoted only by strict_provenance)
+        write(self.root, "p2.md", node(
+            "type: Concept\nbasis: external\nverified_at: '2026-11-07'\n",
+            "# P2\n",
+        ))
+
+        # Default: all stay warnings
+        default_report = validate_wiki(self.root, check_orphans=False)
+        self.assertTrue(default_report.ok)
+        self.assertTrue(any("[P1]" in w for w in default_report.warnings))
+        self.assertTrue(any("[P3]" in w for w in default_report.warnings))
+
+        # Comma-separated fail_on promotes P1 and P3 only
+        report = validate_wiki(
+            self.root, check_orphans=False, fail_on=["P1,P3"]
+        )
+        self.assertFalse(report.ok)
+        self.assertTrue(any("p1.md: [P1]" in e for e in report.errors))
+        self.assertTrue(any("p3.md: [P3]" in e for e in report.errors))
+        self.assertTrue(any("p6.md: [P6]" in w for w in report.warnings))
+        self.assertTrue(any("p2.md: [P2]" in w for w in report.warnings))
+
+        # String lowercase fail_on
+        report_str = validate_wiki(self.root, check_orphans=False, fail_on="p1")
+        self.assertFalse(report_str.ok)
+        self.assertTrue(any("p1.md: [P1]" in e for e in report_str.errors))
+        self.assertTrue(any("p3.md: [P3]" in w for w in report_str.warnings))
+
+        # Combined with strict_provenance
+        report_combo = validate_wiki(
+            self.root,
+            check_orphans=False,
+            strict_provenance=True,
+            fail_on=["P3"],
+        )
+        self.assertFalse(report_combo.ok)
+        self.assertTrue(any("p2.md: [P2]" in e for e in report_combo.errors))
+        self.assertTrue(any("p3.md: [P3]" in e for e in report_combo.errors))
+        self.assertTrue(any("p1.md: [P1]" in w for w in report_combo.warnings))
+
+        # Unknown rule raises ValueError
+        with self.assertRaises(ValueError) as ctx:
+            validate_wiki(self.root, fail_on=["P99"])
+        self.assertIn("P99", str(ctx.exception))
+
+    def test_validate_cli_stale_days_and_fail_on(self):
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+        from okf_kb_agent.wiki.cli import main as cli_main
+
+        write(self.root, "index.md", "# Index\n")
+        write(self.root, "old_news.md", node(
+            "type: Concept\nbasis: mixed\nsources: ['news:https://news.example.com retrieved=2000-01-01']\n",
+            "# Old\n",
+        ))
+        write(self.root, "p1.md", node("type: Concept\n", "# P1\n"))
+
+        # Default CLI: no P8 warning, exit 0
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = cli_main(["validate", str(self.root)])
+        self.assertEqual(rc, 0)
+        self.assertNotIn("[P8]", out.getvalue())
+
+        # --stale-days enables P8 warning (still exit 0 without --fail-on P8)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = cli_main(["validate", str(self.root), "--stale-days", "365"])
+        self.assertEqual(rc, 0)
+        self.assertIn("[P8]", out.getvalue())
+
+        # --stale-days + --fail-on P8 promotes P8 to error (exit 1)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = cli_main([
+                "validate", str(self.root),
+                "--stale-days", "365",
+                "--fail-on", "P8",
+            ])
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR: old_news.md: [P8]", out.getvalue())
+
+        # Repeatable and comma-separated --fail-on
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = cli_main([
+                "validate", str(self.root),
+                "--stale-days", "365",
+                "--fail-on", "P1,P8",
+            ])
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR: p1.md: [P1]", out.getvalue())
+        self.assertIn("ERROR: old_news.md: [P8]", out.getvalue())
+
+        # Unknown rule exits nonzero with clear error message
+        err = io.StringIO()
+        with redirect_stderr(err):
+            rc = cli_main(["validate", str(self.root), "--fail-on", "BADRULE"])
+        self.assertEqual(rc, 2)
+        self.assertIn("BADRULE", err.getvalue())
 
 
 if __name__ == "__main__":

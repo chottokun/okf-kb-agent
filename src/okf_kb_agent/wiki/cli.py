@@ -105,7 +105,15 @@ def _parser() -> argparse.ArgumentParser:
     p_validate.add_argument("dir")
     p_validate.add_argument(
         "--strict-provenance", action="store_true",
-        help="promote provenance self-contradictions (P2, P4, P5, E1) to errors")
+        help="promote provenance self-contradictions (P2, P4, P5, P9, E1) to errors")
+    p_validate.add_argument(
+        "--fail-on", action="append", default=None, metavar="RULE",
+        help="promote warning rule(s) to errors (repeatable/comma-separated, "
+             "e.g. P1,P3; known: P1-P9, E1-E4)")
+    p_validate.add_argument(
+        "--stale-days", type=int, default=None, metavar="N",
+        help="enable P8 volatile-source age warning with threshold in days "
+             "(default: disabled)")
     p_validate.add_argument(
         "--check-evidence", action="store_true",
         help="check evidence snapshot consistency and orphan snapshots")
@@ -577,12 +585,18 @@ def _dispatch(args: argparse.Namespace) -> int:
     if args.command == "validate":
         from .validate import validate_wiki
 
-        report = validate_wiki(
-            args.dir,
-            strict_provenance=args.strict_provenance,
-            check_evidence=args.check_evidence,
-            evidence_dir=args.evidence_dir,
-        )
+        try:
+            report = validate_wiki(
+                args.dir,
+                stale_days=args.stale_days,
+                strict_provenance=args.strict_provenance,
+                fail_on=args.fail_on,
+                check_evidence=args.check_evidence,
+                evidence_dir=args.evidence_dir,
+            )
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
         if args.json:
             print(json.dumps(report.as_dict(), ensure_ascii=False, indent=2))
         else:

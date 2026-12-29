@@ -110,6 +110,14 @@ class ContextTests(unittest.TestCase):
         self.assertIn("seeds/amorphous.md", nodes)
         self.assertNotIn("gotchas/unsafe.md", nodes)
 
+    def test_constraint_markers_none_disables_gotchas_pruning(self):
+        bundle = self.resolver(constraint_markers=None).resolve(
+            "amorphous thermal", max_nodes=5
+        )
+        nodes = [node.node for node in bundle.nodes]
+        self.assertIn("gotchas/unsafe.md", nodes)
+        self.assertEqual(bundle.pruned, ())
+
 
 if __name__ == "__main__":
     unittest.main()

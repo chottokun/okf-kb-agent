@@ -8,6 +8,19 @@ semantic versioning.
 
 ### Changed
 
+- P8 volatile-source freshness check in `validate_provenance` /
+  `validate_wiki` is now disabled by default (removed hardcoded 1095-day
+  threshold); callers opt in with `stale_days=N` /
+  `okf validate --stale-days N`.
+- Added `fail_on` parameter to `validate_wiki` and repeatable /
+  comma-separated `--fail-on RULE` to `okf validate` (additive with
+  `--strict-provenance`), rejecting unknown rule IDs clearly. Exported
+  `KNOWN_VALIDATION_RULES` (`P1`-`P9`, `E1`-`E4`).
+- `ContextResolver` now accepts `constraint_markers=None` to disable
+  Gotchas constraint pruning (default behavior unchanged). Documented
+  `SCOPE_WEIGHTS`, Gotchas pruning, Pattern A's `0.8x` inflectional-stem
+  factor, and `pattern_for` thresholds as legacy/opt-in heuristics in
+  `docs/design_rationales.md` and module docstrings.
 - Unified OKF v0.3 `sources` mapping conversion into
   `okf_kb_agent.wiki.model` (`source_entry_from_mapping` and
   `coerce_source_entry`, with `normalize_id` controlling verbatim vs.

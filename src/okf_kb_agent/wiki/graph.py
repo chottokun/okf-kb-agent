@@ -218,6 +218,9 @@ class WikiGraph:
         Parallel links are summed as required by the plan.  A small relevance
         floor keeps structurally useful links traversable when an author uses
         generic anchor text; set ``min_relevance=0`` for the strict formula.
+
+        Note: ``SCOPE_WEIGHTS`` is a legacy/opt-in heuristic for weighted
+        traversal; prefer ``okf neighbors`` for unweighted structural traversal.
         """
         if direction not in ("out", "in", "both"):
             raise ValueError("direction must be 'out', 'in' or 'both'")
