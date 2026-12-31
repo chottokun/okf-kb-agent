@@ -29,7 +29,9 @@ _EXTERNAL_URL_RE = re.compile(r"(?:https?://[^\s\)\]>\"']+|mailto:[^\s\)\]>\"']+
 _EXTERNAL_SCHEME_RE = re.compile(r"^\s*(?:https?://|mailto:)", re.IGNORECASE)
 _WIKILINK_RE = re.compile(r"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]")
 _MD_LINK_RE = re.compile(r"\[([^\]]*)\]\(([^)]+)\)")
-_CONCEPT_WARNING_RE = re.compile(r"^(?:\[[^\]]+\]\s+)?unparseable source in ([^:\s]+):")
+_CONCEPT_WARNING_RE = re.compile(
+    r"^(?:\[[^\]]+\]\s+)?(?:unparseable source|invalid (?:event_at|relations|relation|attributes)) in ([^:\s]+):"
+)
 _SlugPatterns = tuple[tuple[str, re.Pattern[str]], ...]
 
 
@@ -147,7 +149,13 @@ def _scrub_string(
     return result
 
 
-def _scrub_recursive(value: Any, cfg: _FilterConfig, slug_patterns: _SlugPatterns) -> Any:
+def _scrub_recursive(
+    value: Any,
+    cfg: _FilterConfig,
+    slug_patterns: _SlugPatterns,
+    *,
+    allow_top_tags: bool = False,
+) -> Any:
     if isinstance(value, str):
         return _scrub_string(value, cfg, slug_patterns, scrub_tags=True)
     if isinstance(value, list):
@@ -155,15 +163,23 @@ def _scrub_recursive(value: Any, cfg: _FilterConfig, slug_patterns: _SlugPattern
     if isinstance(value, dict):
         out: dict[str, Any] = {}
         for k, v in value.items():
-            if k == "tags" and isinstance(v, list):
-                # Never tag-scrub the tags list so exact-match self-verify catches
-                # surviving excluded tags while leaving prefix-overlapping tags intact.
-                out[k] = [
+            new_k = (
+                _scrub_string(k, cfg, slug_patterns, scrub_tags=True)
+                if isinstance(k, str)
+                else k
+            )
+            if new_k in out:
+                raise ValueError(f"export filter key collision after scrubbing: {new_k!r}")
+            if allow_top_tags and k == "tags" and isinstance(v, list):
+                # Never tag-scrub the top-level concept/patent tags list so
+                # exact-match self-verify catches surviving excluded tags while
+                # leaving prefix-overlapping tags intact.
+                out[new_k] = [
                     _scrub_string(t, cfg, slug_patterns, scrub_tags=False) if isinstance(t, str) else t
                     for t in v
                 ]
             else:
-                out[k] = _scrub_recursive(v, cfg, slug_patterns)
+                out[new_k] = _scrub_recursive(v, cfg, slug_patterns)
         return out
     return value
 
@@ -272,7 +288,13 @@ def _filter_single_kb(
         for concept in raw_concepts:
             if not isinstance(concept, dict) or _has_excluded_tag(concept, cfg.excluded_set):
                 continue
-            cleaned = _scrub_recursive(concept, cfg, slug_patterns)
+            raw_relations = concept.get("relations")
+            concept_body = (
+                {k: v for k, v in concept.items() if k != "relations"}
+                if isinstance(raw_relations, list)
+                else concept
+            )
+            cleaned = _scrub_recursive(concept_body, cfg, slug_patterns, allow_top_tags=True)
             if isinstance(concept.get("links"), list):
                 cleaned["links"] = _filter_str_list(concept["links"], dropped_slugs, cfg, slug_patterns)
             if isinstance(concept.get("patent_ids"), list):
@@ -280,6 +302,29 @@ def _filter_single_kb(
                     concept["patent_ids"], dropped_patent_cf, cfg, slug_patterns,
                     casefold=True, drop_placeholders=True,
                 )
+            if isinstance(raw_relations, list):
+                new_relations: list[Any] = []
+                for rel_item in raw_relations:
+                    if isinstance(rel_item, dict):
+                        ts = rel_item.get("target_slug")
+                        target = rel_item.get("target")
+                        if (
+                            isinstance(ts, str)
+                            and (ts in dropped_slugs or ts.casefold() in dropped_patent_cf)
+                        ):
+                            continue
+                        if (
+                            isinstance(target, str)
+                            and (
+                                _target_matches_dropped(target, slug_patterns)
+                                or target.strip().casefold() in dropped_patent_cf
+                            )
+                        ):
+                            continue
+                        new_relations.append(_scrub_recursive(rel_item, cfg, slug_patterns))
+                    else:
+                        new_relations.append(_scrub_recursive(rel_item, cfg, slug_patterns))
+                cleaned["relations"] = new_relations
             concepts.append(cleaned)
         out["concepts"] = concepts
 
@@ -292,7 +337,7 @@ def _filter_single_kb(
             slug = patent.get("slug")
             if isinstance(slug, str) and (slug in dropped_slugs or slug.casefold() in dropped_patent_cf):
                 continue
-            cleaned = _scrub_recursive(patent, cfg, slug_patterns)
+            cleaned = _scrub_recursive(patent, cfg, slug_patterns, allow_top_tags=True)
             if isinstance(patent.get("related_concepts"), list):
                 cleaned["related_concepts"] = _filter_str_list(
                     patent["related_concepts"], dropped_slugs, cfg, slug_patterns
@@ -330,6 +375,10 @@ def _filter_single_kb(
         stats = dict(stats)
         if isinstance(raw_concepts, list):
             stats["concepts"] = len(concepts)
+            if "event_known" in stats:
+                stats["event_known"] = sum(1 for c in concepts if c.get("event_at") is not None)
+            if "relations" in stats:
+                stats["relations"] = sum(len(c.get("relations") or []) for c in concepts)
         if isinstance(raw_patents, list):
             stats["patents"] = len(patents)
         if "synonyms" in out and isinstance(out["synonyms"], dict):
@@ -370,8 +419,14 @@ def _check_string(
 
 
 def _check_recursive(
-    value: Any, path: str, cfg: _FilterConfig, slug_patterns: _SlugPatterns,
-    *, check_tags: bool = True, leftovers: list[str],
+    value: Any,
+    path: str,
+    cfg: _FilterConfig,
+    slug_patterns: _SlugPatterns,
+    *,
+    check_tags: bool = True,
+    allow_top_tags: bool = False,
+    leftovers: list[str],
 ) -> None:
     if isinstance(value, str):
         _check_string(value, path, cfg, slug_patterns, check_tags=check_tags, leftovers=leftovers)
@@ -381,7 +436,9 @@ def _check_recursive(
     elif isinstance(value, dict):
         for k, v in value.items():
             child = f"{path}.{k}" if path else str(k)
-            if k == "tags" and isinstance(v, list):
+            if isinstance(k, str):
+                _check_string(k, f"{child} (key)", cfg, slug_patterns, check_tags=True, leftovers=leftovers)
+            if allow_top_tags and k == "tags" and isinstance(v, list):
                 for idx, tag in enumerate(v):
                     if isinstance(tag, str) and tag.strip() in cfg.excluded_set:
                         leftovers.append(f"{child}[{idx}]: carries excluded tag {tag!r}")
@@ -389,6 +446,32 @@ def _check_recursive(
                         _check_recursive(tag, f"{child}[{idx}]", cfg, slug_patterns, check_tags=False, leftovers=leftovers)
             else:
                 _check_recursive(v, child, cfg, slug_patterns, check_tags=True, leftovers=leftovers)
+
+
+def _check_kb_mapping(
+    kb: Mapping[str, Any],
+    path: str,
+    cfg: _FilterConfig,
+    slug_patterns: _SlugPatterns,
+    leftovers: list[str],
+) -> None:
+    for k, v in kb.items():
+        child = f"{path}.{k}" if path else str(k)
+        if isinstance(k, str):
+            _check_string(k, f"{child} (key)", cfg, slug_patterns, check_tags=True, leftovers=leftovers)
+        if k in ("concepts", "patents") and isinstance(v, list):
+            for idx, item in enumerate(v):
+                _check_recursive(
+                    item,
+                    f"{child}[{idx}]",
+                    cfg,
+                    slug_patterns,
+                    check_tags=True,
+                    allow_top_tags=True,
+                    leftovers=leftovers,
+                )
+        else:
+            _check_recursive(v, child, cfg, slug_patterns, check_tags=True, leftovers=leftovers)
 
 
 def _check_entry_tags(
@@ -415,20 +498,34 @@ def _check_bundle_with_config(
             _check_entry_tags(kb.get("concepts"), f"kbs[{idx}].concepts", "concept", cfg.excluded_set, leftovers)
             _check_entry_tags(kb.get("patents"), f"kbs[{idx}].patents", "patent", cfg.excluded_set, leftovers)
             slugs = kb_dropped_slugs[idx] if kb_dropped_slugs and idx < len(kb_dropped_slugs) else ()
-            _check_recursive(kb, f"kbs[{idx}]", cfg, _compile_slug_patterns(slugs), leftovers=leftovers)
+            _check_kb_mapping(kb, f"kbs[{idx}]", cfg, _compile_slug_patterns(slugs), leftovers)
         first_pats = _compile_slug_patterns(kb_dropped_slugs[0] if kb_dropped_slugs else ())
         meta_pats = _compile_slug_patterns(global_dropped_slugs or ())
         mirrored = {"concepts", "patents", "synonyms", "papers", "stats"}
         for k, v in bundle.items():
             if k == "kbs":
                 continue
+            if isinstance(k, str):
+                _check_string(k, f"{k} (key)", cfg, meta_pats, check_tags=True, leftovers=leftovers)
             if k in ("concepts", "patents"):
                 _check_entry_tags(v, k, k[:-1], cfg.excluded_set, leftovers)
+                if isinstance(v, list):
+                    for idx, item in enumerate(v):
+                        _check_recursive(
+                            item,
+                            f"{k}[{idx}]",
+                            cfg,
+                            first_pats,
+                            check_tags=True,
+                            allow_top_tags=True,
+                            leftovers=leftovers,
+                        )
+                    continue
             _check_recursive(v, str(k), cfg, first_pats if k in mirrored else meta_pats, leftovers=leftovers)
     else:
         _check_entry_tags(bundle.get("concepts"), "concepts", "concept", cfg.excluded_set, leftovers)
         _check_entry_tags(bundle.get("patents"), "patents", "patent", cfg.excluded_set, leftovers)
-        _check_recursive(bundle, "", cfg, _compile_slug_patterns(global_dropped_slugs or ()), leftovers=leftovers)
+        _check_kb_mapping(bundle, "", cfg, _compile_slug_patterns(global_dropped_slugs or ()), leftovers)
     return list(dict.fromkeys(leftovers))
 
 

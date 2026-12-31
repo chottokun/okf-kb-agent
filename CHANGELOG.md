@@ -8,6 +8,19 @@ semantic versioning.
 
 ### Added
 
+- `okf export --format-version 3` extending exported concepts with
+  `event_at`/`event_precision` (via `parse_event_at`), deterministic
+  `recorded_at` (frontmatter only, epoch sentinel mapped to `null`),
+  validated explicit `relations` (via `resolve_relation_target`, no `tags`),
+  JSON-safe `attributes`, and an empty `extensions` envelope. Per-KB entries
+  add `relation_rules` (preserving `disabled` and forwarding rule error
+  diagnostics to `warnings`) and `stats.event_known`/`stats.relations` without
+  mirroring `relation_rules` to bundle top level; v1/v2 outputs are unchanged.
+- Hardened `export_filter` for v3 bundles: drop `concept.relations` entries
+  targeting excluded slugs/patents without placeholders, recount
+  `stats.event_known`/`stats.relations`, scrub and check dict keys
+  (fail-closed `ValueError` on collision), restrict the `tags` scrub exemption
+  to top-level concept/patent entries, and filter v3 per-concept warnings.
 - Standalone static HTML visualization export (`okf_kb_agent.wiki.viz_export`)
   for reference pulls, explicit/inferred relations, virtual stub gaps, and
   the dual time axis. Refusal/exclusion/scrub policy is operator-supplied

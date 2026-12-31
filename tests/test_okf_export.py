@@ -453,6 +453,202 @@ class TestOkfExport(unittest.TestCase):
             slugs = [c["slug"] for c in res["concepts"]]
             self.assertEqual(slugs, ["delta", "gamma", "beta", "alpha"])
 
+    def test_format_v3_fields_rules_stats_and_v1_v2_unchanged(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            kb = Path(tmpdir) / "kb-v3"
+            cdir = kb / "concepts"
+            cdir.mkdir(parents=True)
+            (cdir / "alpha.md").write_text(
+                "---\n"
+                "type: Concept\n"
+                'title: "Alpha"\n'
+                'description: "First concept"\n'
+                "tags: [sample]\n"
+                "scope: taxonomy\n"
+                "basis: model\n"
+                'event_at: "2024-06"\n'
+                "verified:\n"
+                "  - by: human:reviewer\n"
+                '    at: "2026-01-15"\n'
+                "relations:\n"
+                "  - rel: supports\n"
+                "    target: concepts/beta.md\n"
+                '    event_at: "2024-07-01"\n'
+                "    tags: [ignored-in-v3]\n"
+                "attributes:\n"
+                "  category: baseline\n"
+                "  nested:\n"
+                "    count: 2\n"
+                "    flags: [ok]\n"
+                "---\n\n# Alpha\n",
+                encoding="utf-8",
+            )
+            (cdir / "beta.md").write_text(
+                "---\n"
+                "type: Concept\n"
+                'title: "Beta"\n'
+                "tags: [sample]\n"
+                "basis: model\n"
+                "---\n\n# Beta\n",
+                encoding="utf-8",
+            )
+            (kb / "okfkb-relations.yaml").write_text(
+                "relations:\n"
+                "  supports:\n"
+                "    inverse: supported_by\n"
+                "    aliases: [backs]\n"
+                "  related_to:\n"
+                "    symmetric: true\n"
+                "  depends_on:\n"
+                "    parent: supports\n"
+                "    transitive: true\n",
+                encoding="utf-8",
+            )
+
+            res_v3 = export_kb(kb, cache_dirs=[], format_version=3)
+            by_slug = {c["slug"]: c for c in res_v3["concepts"]}
+            alpha = by_slug["alpha"]
+            beta = by_slug["beta"]
+
+            self.assertEqual(alpha["event_at"], "2024-06")
+            self.assertEqual(alpha["event_precision"], "month")
+            self.assertEqual(alpha["recorded_at"], "2026-01-15T00:00:00.000000Z")
+            self.assertEqual(
+                alpha["relations"],
+                [
+                    {
+                        "rel": "supports",
+                        "target": "concepts/beta.md",
+                        "target_slug": "beta",
+                        "event_at": "2024-07-01",
+                    }
+                ],
+            )
+            self.assertNotIn("tags", alpha["relations"][0])
+            self.assertEqual(
+                alpha["attributes"],
+                {"category": "baseline", "nested": {"count": 2, "flags": ["ok"]}},
+            )
+            self.assertEqual(alpha["extensions"], {})
+
+            # Absent timestamps must be None, never the 1970 epoch sentinel
+            self.assertIsNone(beta["event_at"])
+            self.assertIsNone(beta["event_precision"])
+            self.assertIsNone(beta["recorded_at"])
+            self.assertEqual(beta["relations"], [])
+            self.assertEqual(beta["attributes"], {})
+            self.assertEqual(beta["extensions"], {})
+
+            self.assertEqual(res_v3["stats"]["event_known"], 1)
+            self.assertEqual(res_v3["stats"]["relations"], 1)
+            self.assertIn("supports", res_v3["relation_rules"])
+            self.assertEqual(res_v3["relation_rules"]["supports"]["inverse"], "supported_by")
+            self.assertEqual(res_v3["relation_rules"]["supports"]["aliases"], ["backs"])
+            self.assertFalse(res_v3["relation_rules"]["supports"]["disabled"])
+            self.assertTrue(res_v3["relation_rules"]["related_to"]["symmetric"])
+            self.assertTrue(res_v3["relation_rules"]["depends_on"]["transitive"])
+            self.assertEqual(res_v3["relation_rules"]["depends_on"]["parent"], "supports")
+
+            # v3 bundle keeps relation_rules under kbs[i] only (no top-level mirror)
+            bundle_v3 = export_bundle(
+                [(kb, "Sample V3")],
+                cache_dirs=[],
+                format_version=3,
+                generated_at="2026-12-31T00:00:00+09:00",
+            )
+            self.assertEqual(bundle_v3["format_version"], 3)
+            self.assertNotIn("relation_rules", bundle_v3)
+            self.assertIn("supports", bundle_v3["kbs"][0]["relation_rules"])
+
+            # v1 and v2 remain unchanged without v3 keys
+            for ver in (1, 2):
+                res_old = export_kb(kb, cache_dirs=[], format_version=ver)
+                self.assertNotIn("relation_rules", res_old)
+                self.assertNotIn("event_known", res_old["stats"])
+                self.assertNotIn("relations", res_old["stats"])
+                c0 = res_old["concepts"][0]
+                for key in ("event_at", "event_precision", "recorded_at", "relations", "attributes", "extensions"):
+                    self.assertNotIn(key, c0)
+
+    def test_format_v3_invalid_fields_and_rules_diagnostics_warn(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            kb = Path(tmpdir) / "kb-v3-bad"
+            cdir = kb / "concepts"
+            cdir.mkdir(parents=True)
+            (cdir / "bad.md").write_text(
+                "---\n"
+                "type: Concept\n"
+                'title: "Bad"\n'
+                "basis: model\n"
+                'event_at: "not-a-date"\n'
+                "relations:\n"
+                "  - rel: ''\n"
+                "    target: concepts/other.md\n"
+                "  - rel: links_to\n"
+                "    target: https://example.com/escape\n"
+                "  - rel: links_to\n"
+                "    target: ../outside.md\n"
+                "  - rel: links_to\n"
+                "    target: concepts/ok.md\n"
+                '    event_at: "bad-rel-date"\n'
+                "attributes: not-a-mapping\n"
+                "---\n\n# Bad\n",
+                encoding="utf-8",
+            )
+            (kb / "okfkb-relations.yaml").write_text(
+                "relations:\n"
+                "  child:\n"
+                "    parent: missing_parent\n",
+                encoding="utf-8",
+            )
+
+            res = export_kb(kb, cache_dirs=[], format_version=3)
+            bad = res["concepts"][0]
+            self.assertIsNone(bad["event_at"])
+            self.assertIsNone(bad["event_precision"])
+            self.assertIsNone(bad["recorded_at"])
+            self.assertEqual(bad["attributes"], {})
+            self.assertEqual(
+                bad["relations"],
+                [
+                    {
+                        "rel": "links_to",
+                        "target": "concepts/ok.md",
+                        "target_slug": "ok",
+                        "event_at": None,
+                    }
+                ],
+            )
+            self.assertTrue(any("invalid event_at in bad:" in w for w in res["warnings"]))
+            self.assertTrue(any("invalid relation in bad:" in w for w in res["warnings"]))
+            self.assertTrue(any("invalid attributes in bad:" in w for w in res["warnings"]))
+            self.assertTrue(any("[R1]" in w for w in res["warnings"]))
+            self.assertTrue(res["relation_rules"]["child"]["disabled"])
+
+    def test_format_v3_cli_and_absent_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            kb = root / "kb-norules"
+            self._write_concept(kb, "solo", title="Solo", sources=[])
+            out_file = root / "v3.json"
+            rc = okf_main([
+                "export",
+                str(kb),
+                "--format-version",
+                "3",
+                "--cache-dir",
+                str(root),
+                "--out",
+                str(out_file),
+            ])
+            self.assertEqual(rc, 0)
+            data = json.loads(out_file.read_text(encoding="utf-8"))
+            self.assertEqual(data["format_version"], 3)
+            self.assertNotIn("relation_rules", data)
+            self.assertEqual(data["kbs"][0]["relation_rules"], {})
+            self.assertEqual(data["stats"]["event_known"], 0)
+            self.assertEqual(data["stats"]["relations"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

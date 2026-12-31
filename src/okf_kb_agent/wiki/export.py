@@ -18,11 +18,15 @@ from .model import (
     _extract_provenance_events,
     extract_links,
     is_special,
+    parse_event_at,
     parse_source_entry,
+    resolve_relation_target,
     resolve_source_genre,
     source_entry_from_mapping,
     trust_tier,
 )
+from .relations_rules import load_relation_rules
+from .time_axis import extract_recorded_at
 
 __all__ = [
     "EXPORT_FORMAT_VERSIONS",
@@ -38,6 +42,120 @@ _ATOM_NS = {
 }
 _SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _JST = timezone(timedelta(hours=9))
+_EPOCH_SENTINEL = "1970-01-01T00:00:00.000000Z"
+
+
+def _json_safe_copy(value: Any) -> Any:
+    """Return a deterministic JSON-safe deep copy of frontmatter metadata."""
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if hasattr(value, "isoformat") and callable(value.isoformat):
+        return value.isoformat()
+    if isinstance(value, Mapping):
+        return {str(k): _json_safe_copy(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe_copy(item) for item in value]
+    return str(value)
+
+
+def _extract_v3_event_at(
+    raw_value: Any,
+    slug: str,
+    add_warning: Any,
+    *,
+    context: str | None = None,
+) -> tuple[str | None, str | None]:
+    if raw_value is None:
+        return None, None
+    try:
+        norm, precision = parse_event_at(raw_value)
+        return norm, precision
+    except ValueError as exc:
+        if context:
+            add_warning(f"invalid event_at in {slug}: {context} {raw_value!r} ({exc})")
+        else:
+            add_warning(f"invalid event_at in {slug}: {raw_value!r} ({exc})")
+        return None, None
+
+
+def _extract_v3_relations(
+    raw_relations: Any,
+    slug: str,
+    add_warning: Any,
+) -> list[dict[str, Any]]:
+    if raw_relations is None:
+        return []
+    if not isinstance(raw_relations, list):
+        add_warning(f"invalid relations in {slug}: must be a list")
+        return []
+    out: list[dict[str, Any]] = []
+    for idx, entry in enumerate(raw_relations):
+        if not isinstance(entry, Mapping):
+            add_warning(f"invalid relation in {slug}: entry {idx} must be a mapping")
+            continue
+        rel_val = entry.get("rel")
+        if not isinstance(rel_val, str) or not rel_val.strip():
+            add_warning(f"invalid relation in {slug}: entry {idx} missing non-empty 'rel'")
+            continue
+        target_val = entry.get("target")
+        if not isinstance(target_val, str) or not target_val.strip():
+            add_warning(f"invalid relation in {slug}: entry {idx} missing non-empty 'target'")
+            continue
+        resolved = resolve_relation_target(target_val)
+        if resolved is None:
+            add_warning(f"invalid relation in {slug}: entry {idx} invalid target {target_val!r}")
+            continue
+        base = resolved.rsplit("/", 1)[-1]
+        target_slug = base[:-3] if base.endswith(".md") else base
+        rel_event_at: str | None = None
+        if "event_at" in entry and entry["event_at"] is not None:
+            rel_event_at, _ = _extract_v3_event_at(
+                entry["event_at"],
+                slug,
+                add_warning,
+                context=f"relation[{idx}]",
+            )
+        out.append({
+            "rel": rel_val.strip(),
+            "target": resolved,
+            "target_slug": target_slug,
+            "event_at": rel_event_at,
+        })
+    return out
+
+
+def _extract_v3_attributes(
+    raw_attrs: Any,
+    slug: str,
+    add_warning: Any,
+) -> dict[str, Any]:
+    if raw_attrs is None:
+        return {}
+    if not isinstance(raw_attrs, Mapping):
+        add_warning(f"invalid attributes in {slug}: must be a mapping")
+        return {}
+    return _json_safe_copy(raw_attrs)
+
+
+def _export_relation_rules(kb_path: Path, add_warning: Any) -> dict[str, dict[str, Any]]:
+    ruleset = load_relation_rules(kb_path)
+    if not ruleset.present:
+        return {}
+    for diag in ruleset.errors():
+        add_warning(diag.message)
+    return {
+        rel: {
+            "parent": rule.parent,
+            "inverse": rule.inverse,
+            "transitive": rule.transitive,
+            "symmetric": rule.symmetric,
+            "aliases": list(rule.aliases),
+            "disabled": rule.disabled,
+        }
+        for rel, rule in sorted(ruleset.rules.items())
+    }
 
 
 def _source_entry_from_mapping(raw: Mapping[str, Any]) -> SourceEntry:
@@ -562,6 +680,24 @@ def export_kb(
             concept_obj["sources"] = structured_sources
             concept_obj["paper_ids"] = paper_ids
             concept_obj["patent_ids"] = patent_source_ids
+        if format_version >= 3:
+            event_at, event_precision = _extract_v3_event_at(
+                fm.get("event_at"), slug, _add_warning
+            )
+            recorded_at_raw = extract_recorded_at(fm)
+            recorded_at = (
+                None if not recorded_at_raw or recorded_at_raw == _EPOCH_SENTINEL else recorded_at_raw
+            )
+            concept_obj["event_at"] = event_at
+            concept_obj["event_precision"] = event_precision
+            concept_obj["recorded_at"] = recorded_at
+            concept_obj["relations"] = _extract_v3_relations(
+                fm.get("relations"), slug, _add_warning
+            )
+            concept_obj["attributes"] = _extract_v3_attributes(
+                fm.get("attributes"), slug, _add_warning
+            )
+            concept_obj["extensions"] = {}
         concepts.append(concept_obj)
 
     patents: list[dict[str, Any]] = []
@@ -606,6 +742,9 @@ def export_kb(
             _add_warning(f"failed to parse synonyms.json: {exc}")
 
     papers = list(papers_by_id.values()) if (format_version >= 2 and scope != "patents") else []
+    relation_rules: dict[str, dict[str, Any]] = {}
+    if format_version >= 3:
+        relation_rules = _export_relation_rules(kb_path, _add_warning)
 
     stats: dict[str, Any] = {
         "concepts": len(concepts),
@@ -615,6 +754,9 @@ def export_kb(
     }
     if format_version >= 2:
         stats["papers"] = len(papers)
+    if format_version >= 3:
+        stats["event_known"] = sum(1 for c in concepts if c.get("event_at") is not None)
+        stats["relations"] = sum(len(c.get("relations") or []) for c in concepts)
 
     result: dict[str, Any] = {
         "id": kb_id,
@@ -629,6 +771,8 @@ def export_kb(
     if format_version >= 2:
         result["papers"] = papers
         result["warnings"] = warnings
+    if format_version >= 3:
+        result["relation_rules"] = relation_rules
     return result
 
 

@@ -684,6 +684,197 @@ class TestExportFilter(unittest.TestCase):
                 )
             self.assertFalse(out_path.exists())
 
+    def test_v3_relations_attributes_rules_and_warnings_filtering(self) -> None:
+        bundle = {
+            "format_version": 3,
+            "kbs": [
+                {
+                    "id": "kb-example",
+                    "concepts": [
+                        {
+                            "slug": "keep-note",
+                            "tags": ["public"],
+                            "event_at": "2024-01",
+                            "event_precision": "month",
+                            "recorded_at": "2026-01-01T00:00:00.000000Z",
+                            "links": [],
+                            "relations": [
+                                {
+                                    "rel": "supports",
+                                    "target": "concepts/secret-note.md",
+                                    "target_slug": "secret-note",
+                                    "event_at": None,
+                                },
+                                {
+                                    "rel": "cites",
+                                    "target": "patents/EP000A1.md",
+                                    "target_slug": "EP000A1",
+                                    "event_at": None,
+                                },
+                                {
+                                    "rel": "supports",
+                                    "target": "concepts/other-note.md",
+                                    "target_slug": "other-note",
+                                    "event_at": "2024-02",
+                                },
+                            ],
+                            "attributes": {
+                                "summary": "from kb-example",
+                                "tags": ["private/draft", "keep-tag"],
+                                "kb-example-key": "val",
+                            },
+                            "extensions": {},
+                        },
+                        {
+                            "slug": "secret-note",
+                            "tags": ["private/draft"],
+                            "event_at": "2025-01",
+                            "links": [],
+                            "relations": [],
+                            "attributes": {},
+                            "extensions": {},
+                        },
+                        {
+                            "slug": "drop-pat",
+                            "type": "Patent",
+                            "publication": "EP000A1",
+                            "tags": ["private/draft"],
+                            "event_at": None,
+                            "links": [],
+                            "relations": [],
+                            "attributes": {},
+                            "extensions": {},
+                        },
+                    ],
+                    "patents": [],
+                    "synonyms": {"groups": []},
+                    "relation_rules": {
+                        "supports": {
+                            "parent": None,
+                            "inverse": "supported_by",
+                            "transitive": False,
+                            "symmetric": False,
+                            "aliases": ["kb-example-alias"],
+                            "disabled": False,
+                        },
+                        "kb-example-rule": {
+                            "parent": None,
+                            "inverse": None,
+                            "transitive": False,
+                            "symmetric": False,
+                            "aliases": [],
+                            "disabled": False,
+                        },
+                    },
+                    "warnings": [
+                        "invalid event_at in secret-note: 'bad' (err)",
+                        "invalid relation in secret-note: entry 0 missing rel",
+                        "invalid attributes in keep-note: must be a mapping",
+                    ],
+                    "stats": {
+                        "concepts": 3,
+                        "patents": 0,
+                        "total_notes": 3,
+                        "synonym_groups": 0,
+                        "event_known": 2,
+                        "relations": 3,
+                    },
+                }
+            ],
+            "warnings": [],
+        }
+
+        filtered = filter_export_bundle(
+            bundle,
+            exclude_tags=("private/draft",),
+            scrub_terms={"kb-example": "kb-public"},
+        )
+        kb = filtered["kbs"][0]
+        keep = kb["concepts"][0]
+        # Excluded slug and excluded patent relation entries are dropped entirely
+        self.assertEqual(
+            keep["relations"],
+            [
+                {
+                    "rel": "supports",
+                    "target": "concepts/other-note.md",
+                    "target_slug": "other-note",
+                    "event_at": "2024-02",
+                }
+            ],
+        )
+        # Nested attributes.tags is scrubbed (not exempted like top-level tags)
+        self.assertEqual(keep["attributes"]["tags"], [EXCLUDED_TAG_LABEL, "keep-tag"])
+        self.assertEqual(keep["attributes"]["summary"], "from kb-public")
+        self.assertIn("kb-public-key", keep["attributes"])
+        self.assertNotIn("kb-example-key", keep["attributes"])
+        # relation_rules keys and values are scrubbed
+        self.assertIn("kb-public-rule", kb["relation_rules"])
+        self.assertNotIn("kb-example-rule", kb["relation_rules"])
+        self.assertEqual(kb["relation_rules"]["supports"]["aliases"], ["kb-public-alias"])
+        # v3 warnings for dropped slugs are removed
+        self.assertEqual(kb["warnings"], ["invalid attributes in keep-note: must be a mapping"])
+        # Stats recounted after filtering
+        self.assertEqual(kb["stats"]["event_known"], 1)
+        self.assertEqual(kb["stats"]["relations"], 1)
+        self.assertEqual(filtered["stats"]["event_known"], 1)
+        self.assertEqual(filtered["stats"]["relations"], 1)
+        self.assertNotIn("relation_rules", filtered)
+
+        self.assertEqual(
+            check_export_bundle(
+                filtered,
+                exclude_tags=("private/draft",),
+                scrub_terms={"kb-example": "kb-public"},
+            ),
+            [],
+        )
+
+    def test_dict_key_collision_after_scrub_raises(self) -> None:
+        bundle = {
+            "concepts": [
+                {
+                    "slug": "pub",
+                    "tags": ["public"],
+                    "links": [],
+                    "attributes": {
+                        "kb-example": 1,
+                        "kb-public": 2,
+                    },
+                }
+            ],
+            "patents": [],
+            "synonyms": {"groups": []},
+            "stats": {"concepts": 1, "patents": 0, "total_notes": 1, "synonym_groups": 0},
+        }
+        with self.assertRaises(ValueError):
+            filter_export_bundle(bundle, scrub_terms={"kb-example": "kb-public"})
+
+    def test_check_catches_leaked_dict_key_and_nested_attributes_tag(self) -> None:
+        bundle = {
+            "concepts": [
+                {
+                    "slug": "pub",
+                    "tags": ["public"],
+                    "links": [],
+                    "attributes": {
+                        "kb-example-key": "ok",
+                        "tags": ["private/draft"],
+                    },
+                }
+            ],
+            "patents": [],
+            "synonyms": {"groups": []},
+            "stats": {"concepts": 1, "patents": 0, "total_notes": 1, "synonym_groups": 0},
+        }
+        leftovers = check_export_bundle(
+            bundle,
+            exclude_tags=("private/draft",),
+            scrub_terms={"kb-example": "kb-public"},
+        )
+        self.assertTrue(any("(key)" in m for m in leftovers))
+        self.assertTrue(any("attributes.tags[0]" in m for m in leftovers))
+
 
 if __name__ == "__main__":
     unittest.main()
