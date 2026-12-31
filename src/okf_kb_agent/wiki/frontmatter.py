@@ -31,7 +31,7 @@ _KEY_ORDER = (
     "type", "okf_version", "title", "description", "license", "resource",
     "tags", "timestamp", "event_at", "scope", "publication", "basis",
     "generated", "sources", "relations", "verified", "verified_at",
-    "x-okfkb-verified-at",
+    "x-okfkb-verified-at", "x-okfkb-revisions",
 )
 
 _NESTED_KEY_ORDER = (

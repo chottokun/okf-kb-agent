@@ -915,3 +915,60 @@ uv run python scripts/check_dist.py /tmp/okf-dist
 
 詳細なGate、CI、ロールバック、既知の制約は
 [`docs/release_checklist.md`](release_checklist.md) を参照してください。
+
+## 14. 時間軸・関係規則・派生索引（Phase 1〜3 入口）
+
+正本 Markdown は自由記述の本文と任意の frontmatter 属性（`event_at`, `relations`,
+`x-okfkb-revisions`）のみを保持します。規則は KB ルート直下の
+`okfkb-relations.yaml` に外出しし、推論・突合・仮想スタブはすべて再構築可能な
+派生 SQLite 側へ隔離します。派生表に `weight` / `confidence` / `score` などの
+重み列は設けず、正本への書き戻しも行いません。
+
+### 時間軸の分離
+
+- **記録時刻軸**（`--as-of <TS>`）: `verified[-1].at` → `generated.at` →
+  `timestamp` → `verified_at` → `x-okfkb-verified-at` → ファイル `mtime` の順で
+  抽出した UTC ISO 8601 時刻を、半開区間 `valid_from <= T < valid_to` で評価します。
+- **出来事時刻軸**（`--event-as-of <T>` / `--event-from <T>` / `--event-to <T>`）:
+  `year` / `month` / `day` / `datetime` の 4 精度を推定補完せずに比較し、
+  粗い精度の重複（`coarse_overlap`）は既定で含め、時刻不明（`event_at IS NULL`）は
+  `unknown_event_time` として併記します（`--strict-precision` /
+  `--exclude-unknown-time` で除外可能）。
+- **訂正と認識変更の区別**: 単なる誤記訂正（`correction`）は正本を直接上書きし、
+  認識の変更（`revision`）のみを `x-okfkb-revisions` に保持して `valid_to` で閉じた
+  履歴として追跡します。
+
+### 派生 SQLite テーブルと仮想スタブ
+
+既存の `okf_fts` / `okf_edges` / `okf_files` に加え、以下の表を冪等に同期します。
+
+- `okf_meta`: スキーマ版と `okfkb-relations.yaml` の SHA-1 ハッシュ監視。
+- `okf_nodes`: 実体ノード（`node_kind='real'`）と未作成牽引先の仮想スタブ
+  （`node_kind='virtual_stub'`, `is_virtual_stub=1`）。通常の `okf search` からは
+  仮想スタブを除外し、実体ファイルが後から追加された場合は再同期で自動昇格します。
+- `claims` / `claims_fts`: 記録時刻・出来事時刻・置換理由・`supersedes_claim_id` 付き claims。
+- `explicit_relations`: frontmatter `relations[]` から抽出した明示エッジ。
+- `relation_rules_cache`: 継承解決済みの関係規則スナップショット。
+- `relation_candidates`: 逆関係・対称関係・親ロールアップの 1 ホップ導出候補。
+
+### 関係規則（`okfkb-relations.yaml`）と診断
+
+- 規則ファイルが無い KB でも全関係をフラット関係として正常動作します。
+- 単一親（`parent`）の継承・上書きに対応し、子で `transitive: false` 等を指定できます。
+- 静的検証で `R1`（未定義親）、`R2`（親子循環）、`R3`（対称と別名逆関係の競合）、
+  `R4`（逆関係の非対称矛盾）、`R5`（エイリアス衝突）を検出し、競合・循環に関与する
+  規則とその子孫のみ推論を無効化（fail-closed）します。
+
+### 追加 CLI
+
+```bash
+okf sqlite <wiki> [--db PATH] [--force] [--json]
+okf search <wiki> "<query>" --claims [--as-of TS] [--event-as-of T] [--event-from T] [--event-to T] [--strict-precision] [--exclude-unknown-time] [--json]
+okf history <wiki> <note_or_claim_id> [--db PATH] [--json]
+okf stubs <wiki> [--db PATH] [--limit N] [--json]
+okf relations <wiki> [--from NODE] [--to NODE] [--rel REL] [--explicit-only] [--include-stubs] [--as-of TS] [--event-as-of T] [--transitive] [--max-depth N] [--db PATH] [--json]
+okf pulls <wiki> [note] [--include-stubs | --no-stubs] [--db PATH] [--json]
+```
+
+- 重複突合では `explicit_both > explicit_src > inferred_inverse > inferred_symmetric > inferred_parent > inferred_transitive` の優先順で論理エッジ 1 件に名寄せし、由来を明示します。
+- `--transitive` はデータ側閉路を `visited` 集合で遮断し、深さ上限（既定 3、最大 6）と経路全体の `--as-of` / `--event-as-of` 連動で安全に探索します。

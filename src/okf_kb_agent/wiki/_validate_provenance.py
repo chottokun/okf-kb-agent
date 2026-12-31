@@ -35,6 +35,7 @@ KNOWN_VALIDATION_RULES = frozenset({
     "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9",
     "E1", "E2", "E3", "E4",
     "M1", "M2",
+    "R1", "R2", "R3", "R4", "R5",
 })
 
 _UNVERIFIED_ALERT_START_RE = re.compile(

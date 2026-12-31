@@ -121,6 +121,49 @@ def _cmd_validate(args: argparse.Namespace) -> int:
 
 
 def _cmd_search(args: argparse.Namespace) -> int:
+    if getattr(args, "claims", False):
+        from .sqlite_backend import SQLiteSearchBackend
+        from .temporal_query import search_claims
+
+        backend = SQLiteSearchBackend(args.dir, db_path=args.db, auto_sync=True)
+        payload = search_claims(
+            backend,
+            args.query,
+            limit=args.limit,
+            as_of=getattr(args, "as_of", None),
+            event_as_of=getattr(args, "event_as_of", None),
+            event_from=getattr(args, "event_from", None),
+            event_to=getattr(args, "event_to", None),
+            strict_precision=getattr(args, "strict_precision", False),
+            exclude_unknown_time=getattr(args, "exclude_unknown_time", False),
+            include_admin=getattr(args, "include_admin", False),
+        )
+        if args.json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            hits = payload["hits"]
+            unknown = payload["unknown_event_time"]
+            if not hits and not unknown:
+                print("no matches")
+                return 0
+            for hit in hits:
+                ev = hit["event_at"] or "unknown"
+                print(
+                    f"[{hit['event_time_match']}] {hit['note_path']} "
+                    f"(recorded={hit['recorded_at']}, event={ev}, "
+                    f"reason={hit['replace_reason']})"
+                )
+                if hit["snippet"]:
+                    print(f"        {hit['snippet']}")
+            if unknown:
+                print(f"-- unknown event time ({len(unknown)}) --")
+                for hit in unknown:
+                    print(
+                        f"[unknown] {hit['note_path']} "
+                        f"(recorded={hit['recorded_at']}, event=unknown)"
+                    )
+        return 0
+
     from .search import attach_link_counts
 
     backend = _backend_from_args(args, args.dir)
@@ -523,6 +566,112 @@ def _cmd_neighbors(args: argparse.Namespace) -> int:
 
 
 
+def _cmd_history(args: argparse.Namespace) -> int:
+    from .sqlite_backend import SQLiteSearchBackend
+    from .temporal_query import claim_history
+
+    backend = SQLiteSearchBackend(args.dir, db_path=args.db, auto_sync=True)
+    history = claim_history(backend, args.target)
+    if args.json:
+        print(json.dumps(history, ensure_ascii=False, indent=2))
+    elif not history:
+        print("no history")
+    else:
+        for item in history:
+            closed = item["valid_to"] or "open"
+            print(
+                f"{item['claim_id']} [{item['replace_reason']}] "
+                f"{item['valid_from']} -> {closed} "
+                f"(event={item['event_at'] or 'unknown'})"
+            )
+            if item["snippet"]:
+                print(f"        {item['snippet']}")
+    return 0
+
+
+def _cmd_stubs(args: argparse.Namespace) -> int:
+    from .sqlite_backend import SQLiteSearchBackend
+
+    backend = SQLiteSearchBackend(args.dir, db_path=args.db, auto_sync=True)
+    stubs = backend.list_stubs(limit=args.limit)
+    if args.json:
+        print(json.dumps(stubs, ensure_ascii=False, indent=2))
+    elif not stubs:
+        print("no virtual stubs")
+    else:
+        for item in stubs:
+            print(f"{item['node_key']} (in_degree={item['in_degree']})")
+            for prov in item["provenance"]:
+                print(f"        <- {prov['src_note']} [{prov['canonical_rel']}]")
+    return 0
+
+
+def _cmd_relations(args: argparse.Namespace) -> int:
+    from .relations_engine import query_relations
+    from .sqlite_backend import SQLiteSearchBackend
+
+    backend = SQLiteSearchBackend(args.dir, db_path=args.db, auto_sync=True)
+    payload = query_relations(
+        backend,
+        src=args.src,
+        dst=args.dst,
+        rel=args.rel,
+        explicit_only=args.explicit_only,
+        include_stubs=args.include_stubs,
+        as_of=args.as_of,
+        event_as_of=args.event_as_of,
+        strict_precision=args.strict_precision,
+        exclude_unknown_time=args.exclude_unknown_time,
+        transitive=args.transitive,
+        max_depth=args.max_depth,
+    )
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        rels = payload["relations"]
+        unknown = payload["unknown_event_time"]
+        if not rels and not unknown:
+            print("no relations")
+            return 0
+        for item in rels:
+            print(
+                f"{item['src']} --{item['canonical_rel']}--> {item['dst']} "
+                f"[{item['origin']}, hops={item['hop_count']}, "
+                f"event={item['event_at'] or 'unknown'}]"
+            )
+        if unknown:
+            print(f"-- unknown event time ({len(unknown)}) --")
+            for item in unknown:
+                print(
+                    f"{item['src']} --{item['canonical_rel']}--> {item['dst']} "
+                    f"[{item['origin']}, event=unknown]"
+                )
+    return 0
+
+
+def _cmd_pulls(args: argparse.Namespace) -> int:
+    from .relations_engine import concept_pulls
+    from .sqlite_backend import SQLiteSearchBackend
+
+    backend = SQLiteSearchBackend(args.dir, db_path=args.db, auto_sync=True)
+    pulls = concept_pulls(
+        backend,
+        note=args.note,
+        include_stubs=args.include_stubs,
+    )
+    if args.json:
+        print(json.dumps(pulls, ensure_ascii=False, indent=2))
+    elif not pulls:
+        print("no pulls")
+    else:
+        for item in pulls:
+            kind = "virtual_stub" if item["is_virtual_stub"] else "real"
+            print(f"{item['target']} [{kind}] (pulled_by={item['pull_count']})")
+            for p in item["pulled_by"]:
+                print(f"        <- {p['src']} [{p['rel']}, {p['origin']}]")
+    return 0
+
+
 CORE_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "init": _cmd_init,
     "index": _cmd_index,
@@ -539,4 +688,8 @@ CORE_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "schema": _cmd_schema,
     "links": _cmd_links,
     "neighbors": _cmd_neighbors,
+    "history": _cmd_history,
+    "stubs": _cmd_stubs,
+    "relations": _cmd_relations,
+    "pulls": _cmd_pulls,
 }

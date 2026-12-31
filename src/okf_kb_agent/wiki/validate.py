@@ -45,11 +45,11 @@ RELATIONS_FILENAME = "okfkb-relations.yaml"
 
 
 def validate_relations_file(root: str | Path) -> list[str]:
-    """Validate optional ``<KB_ROOT>/okfkb-relations.yaml`` syntax and schema.
+    """Validate optional ``<KB_ROOT>/okfkb-relations.yaml`` syntax and semantics.
 
-    Phase 0 validates structure only (version, relation mappings, single-parent
-    constraint, and field types). Cycle/conflict/alias-collision checks are
-    deferred to later phases.
+    Checks structure (version, relation mappings, single-parent constraint,
+    and field types) plus semantic rules R1-R5 (undefined parent, parent
+    cycles, symmetric/inverse conflicts, asymmetric inverses, alias collisions).
     """
     rel_path = Path(root) / RELATIONS_FILENAME
     if not rel_path.exists():
@@ -111,6 +111,12 @@ def validate_relations_file(root: str | Path) -> list[str]:
                 errors.append(
                     f"{prefix}.aliases must be a list of non-empty strings"
                 )
+    if not errors:
+        from .relations_rules import load_relation_rules
+
+        ruleset = load_relation_rules(root)
+        for diag in ruleset.errors():
+            errors.append(diag.message)
     return errors
 
 
@@ -186,6 +192,14 @@ def validate_wiki(
         return report
 
     report.errors.extend(validate_relations_file(root))
+    from .relations_rules import load_relation_rules
+
+    ruleset = load_relation_rules(root)
+    for diag in ruleset.warnings():
+        if diag.code in promoted_rules:
+            report.errors.append(diag.message)
+        else:
+            report.warnings.append(diag.message)
 
     special_links: dict[str, list[Any]] = {}
     for path in sorted(root.rglob("*.md")):

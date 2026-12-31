@@ -445,7 +445,14 @@ class Phase0CompatTests(unittest.TestCase):
         _write(
             self.root,
             "okfkb-relations.yaml",
-            "version: 1\nrelations:\n  cites:\n    inverse: cited_by\n",
+            (
+                "version: 1\n"
+                "relations:\n"
+                "  cites:\n"
+                "    inverse: cited_by\n"
+                "  cited_by:\n"
+                "    inverse: cites\n"
+            ),
         )
 
         self.assertEqual(plan_indexes(self.root), base_indexes)

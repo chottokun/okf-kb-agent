@@ -153,6 +153,22 @@ def _parser() -> argparse.ArgumentParser:
                           help="include admin/aggregate notes (BUILDLOG, SUMMARY, index)")
     p_search.add_argument("--no-admin", dest="include_admin", action="store_false",
                           help="exclude admin/aggregate notes (default)")
+    p_search.add_argument("--claims", action="store_true",
+                          help="search derived time-axis claims table in SQLite")
+    p_search.add_argument("--as-of", dest="as_of", default=None, metavar="TS",
+                          help="recorded-time snapshot timestamp (UTC ISO or YYYY-MM-DD)")
+    p_search.add_argument("--event-as-of", dest="event_as_of", default=None, metavar="T",
+                          help="event-time upper bound (year/month/day/datetime)")
+    p_search.add_argument("--event-from", dest="event_from", default=None, metavar="T",
+                          help="event-time lower bound (year/month/day/datetime)")
+    p_search.add_argument("--event-to", dest="event_to", default=None, metavar="T",
+                          help="event-time upper bound (year/month/day/datetime)")
+    p_search.add_argument("--strict-precision", action="store_true",
+                          help="exclude coarse-precision overlapping event times")
+    p_search.add_argument("--exclude-unknown-time", action="store_true",
+                          help="exclude claims/edges with unknown (NULL) event time")
+    p_search.add_argument("--include-stubs", action="store_true",
+                          help="include virtual stub targets where applicable")
     p_search.add_argument("--json", action="store_true")
 
     p_trav = sub.add_parser("traverse", help="weighted graph traversal")
@@ -550,6 +566,64 @@ def _parser() -> argparse.ArgumentParser:
     p_stamp_ver.add_argument("--at", default=None, help="ISO date or timestamp (default: today UTC)")
     p_stamp_ver.add_argument("notes", nargs="+", help="note paths relative to wiki root")
     p_stamp_ver.add_argument("--json", action="store_true", help="output JSON report")
+
+    p_history = sub.add_parser(
+        "history",
+        help="show chronological revision history for a note or claim ID",
+    )
+    p_history.add_argument("dir", help="wiki root directory")
+    p_history.add_argument("target", help="note path or claim ID")
+    p_history.add_argument("--db", default=None, help="SQLite database path")
+    p_history.add_argument("--json", action="store_true", help="output JSON report")
+
+    p_stubs = sub.add_parser(
+        "stubs",
+        help="list derived virtual stub targets referenced by relations[]",
+    )
+    p_stubs.add_argument("dir", help="wiki root directory")
+    p_stubs.add_argument("--db", default=None, help="SQLite database path")
+    p_stubs.add_argument("--limit", type=int, default=100)
+    p_stubs.add_argument("--json", action="store_true", help="output JSON report")
+
+    p_rel = sub.add_parser(
+        "relations",
+        help="query explicit, reconciled, and rule-expanded relations",
+    )
+    p_rel.add_argument("dir", help="wiki root directory")
+    p_rel.add_argument("--from", dest="src", default=None, help="source node path")
+    p_rel.add_argument("--to", dest="dst", default=None, help="target node path")
+    p_rel.add_argument("--rel", default=None, help="relation name (aliases resolved)")
+    p_rel.add_argument("--explicit-only", action="store_true",
+                       help="disable inverse/symmetric/parent rule expansion")
+    p_rel.add_argument("--include-stubs", action="store_true",
+                       help="include virtual stub targets")
+    p_rel.add_argument("--as-of", dest="as_of", default=None, metavar="TS",
+                       help="recorded-time snapshot timestamp")
+    p_rel.add_argument("--event-as-of", dest="event_as_of", default=None, metavar="T",
+                       help="event-time upper bound")
+    p_rel.add_argument("--strict-precision", action="store_true",
+                       help="exclude coarse-precision overlapping event times")
+    p_rel.add_argument("--exclude-unknown-time", action="store_true",
+                       help="exclude edges with unknown (NULL) event time")
+    p_rel.add_argument("--transitive", action="store_true",
+                       help="enable bounded cycle-safe transitive expansion")
+    p_rel.add_argument("--max-depth", type=int, default=3,
+                       help="max transitive hop depth (default: 3, cap: 6)")
+    p_rel.add_argument("--db", default=None, help="SQLite database path")
+    p_rel.add_argument("--json", action="store_true", help="output JSON report")
+
+    p_pulls = sub.add_parser(
+        "pulls",
+        help="list concepts and virtual stubs pulled by reference relations",
+    )
+    p_pulls.add_argument("dir", help="wiki root directory")
+    p_pulls.add_argument("note", nargs="?", default=None, help="optional note filter")
+    p_pulls.add_argument("--include-stubs", action="store_true", default=True,
+                         help="include virtual stubs (default)")
+    p_pulls.add_argument("--no-stubs", dest="include_stubs", action="store_false",
+                         help="exclude virtual stubs")
+    p_pulls.add_argument("--db", default=None, help="SQLite database path")
+    p_pulls.add_argument("--json", action="store_true", help="output JSON report")
 
     return parser
 
