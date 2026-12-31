@@ -147,6 +147,24 @@ verified:                    # 検証イベント列（[{by, at}]）
   - タグ内のドット `.` はハイフン `-` に置換する（例: `DeepSeek-V3.2` → `DeepSeek-V3-2`）。
   - 名称の大文字・小文字は維持し、空白は含めない。正規化による衝突は自動解消せず人間へエスカレーションする。
 
+### 任意属性: `event_at` / `relations` / `okfkb-relations.yaml`（Phase 0 仕様）
+
+既存の記録時刻（`generated` / `verified`）と分離し、出来事時刻および構造化された関係性を任意の frontmatter キーとして記録できます。
+
+- **`event_at`（任意）**: 記述対象の出来事・事実が発生・成立した時刻。
+  - 受理する 4 精度（精度の暗黙補完・丸めは行わない）:
+    - 年: `"2022"`（`YYYY`）
+    - 月: `"2022-05"`（`YYYY-MM`）
+    - 日: `"2022-05-12"`（`YYYY-MM-DD`、カレンダー妥当性検証あり）
+    - 日時: `"2022-05-12T09:30:00+09:00"` または `"2022-05-12T00:30:00Z"`（`T` 区切り＋タイムゾーン必須）
+  - 不明な場合はキー省略または `null`（空文字 `""` はエラー）。
+  - YAML 上の正準表記は 4 精度すべて**ダブルクォート文字列**（`dump_frontmatter` は `event_at` のみ強制クォート）。クォートなし 4 桁整数や `date` / tz-aware `datetime` は `M2` 警告付きで受理します。
+- **`relations`（任意）**: 名前付き有向エッジのマッピング配列（`[]` 可）。
+  - 各要素: `rel`（必須・非空文字列）、`target`（必須・KB ルート相対 POSIX パスまたはノート ID）、`event_at`（任意・上記と同じ 4 精度＋`null`）、`tags`（任意・非空文字列リスト）。未知の要素キーは検証を透過し往復時に保持します。
+  - 外部 URL、絶対パス、`..` によるルート脱出はエラー。存在しない `target`、重複エントリ、双方向記載（`A -> B` と `B -> A`）は許容します（本文リンク切れ検査とは分離）。
+- **`<KB_ROOT>/okfkb-relations.yaml`（任意）**: 逆関係・推移律・対称律・単一親階層・エイリアスを定義する可視規則ファイル。
+  - 欠落時は正常動作（フラット関係扱い）。Phase 0 では構文と構造のみ検証し（`version: 1`、`relations` マッピング、`parent` は単一文字列でリスト不可、`transitive`/`symmetric` は真偽値）、循環・競合・エイリアス衝突・推論展開は後続フェーズで扱います。
+
 ### 本文の統制語彙（3対）
 
 本文の H2 スコープ見出し（Taxonomy / Workflow / Synergistic / Gotchas 等）の内部で、根拠の性質を表す統制語彙は次の3対に固定します。
@@ -355,6 +373,9 @@ uv run okf neighbors mywiki paged-attention --hops 2 --direction both --top-n 20
 | **品質・時点警告 (`P1`, `P3`, `P6`, `P7`, `P8`)** | P1（basis 未指定）、P3（external なのに `verified` イベント無し；移行期は `x-okfkb-verified-at` / `verified_at` も受理）、P6（Web 系 sources の `x-okfkb-retrieved` 欠落）、P7（未知の source kind）、P8（揮発性出典の経過日数チェック；既定は無効で `--stale-days N` 指定時のみ有効）、孤立ノード、index.md 欠落 | 警告（exit 0） | 警告（exit 0；`--fail-on RULE` で個別にエラー昇格可） |
 | **証跡監査警告 (`E2`, `E3`)**（`--check-evidence` 指定時） | E2（理由未記録の孤立スナップショット）、E3（メタデータ欠落ファイルまたは本体欠損ファイル） | 警告（exit 0） | 警告（exit 0） |
 | **レガシー証跡警告 (`E4`)**（`--check-evidence` 指定時） | E4（サイドカー未作成のレガシー arXiv 証跡 = 検証不能・破損ではない） | 警告（exit 0） | 警告（exit 0・昇格対象外） |
+| **メタデータ規約警告 (`M1`, `M2`)** | M1（`event_at`/`relations` の既知同義キー使用。`timestamp`・`generated`・`verified`・`x-*` は対象外）、M2（クォートなし整数・`date`/`datetime` 形式の `event_at`） | 警告（exit 0） | 警告（exit 0；`--fail-on M1` / `--fail-on M2` でエラー昇格可） |
+
+未知のトップレベルキー（`x-*` 拡張キーおよび将来追加キー）は前方互換のためエラーも警告も出さず、`parse_frontmatter` / `dump_frontmatter` 往復時に保持されます。
 
 ### 証跡整合チェック（--check-evidence）
 
@@ -409,7 +430,7 @@ uv run okf context mywiki "アモルファス" --backend sqlite
 - `okf files` の SHA-1 と mtime/size を比較し、変更ファイルだけ再索引。
 - `okf_edges(source_path, target_path, heading_scope, anchor_text, heading, context)`。
 - FTS5 は BM25 の列重み（title 10 / description 4 / tags 3 / body 1）で順位付け。
-- `.okf/` は派生インデックスなので Git 管理外（`.gitignore` 済み）。
+- `.okf/` は正本から再構築可能な派生インデックスディレクトリなので、Git・rsync・クラウド同期などの追跡・同期対象から除外してください（`okf init` は `<wiki>/.gitignore` に `.okf/` を冪等に追加します）。
 - 日本語の部分一致のため FTS5 は `trigram` トークナイザを使います
   （利用不可の SQLite では `unicode61` にフォールバック）。1〜2文字の語は
   trigram で索引できないため、ヒット無しのときだけ Python 検索へ戻します。

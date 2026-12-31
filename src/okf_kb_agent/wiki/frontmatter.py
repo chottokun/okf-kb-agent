@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping
+from datetime import date, datetime
 from typing import Any
 
 from .._common import OkfError
@@ -18,6 +19,7 @@ __all__ = [
     "dump_document",
     "dump_frontmatter",
     "parse_frontmatter",
+    "parse_yaml_mapping",
 ]
 
 _KEY_RE = re.compile(r"^([A-Za-z0-9_.-]+):(?:[ \t]*(.*))?$")
@@ -27,12 +29,14 @@ _FLOAT_RE = re.compile(r"^[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?$")
 
 _KEY_ORDER = (
     "type", "okf_version", "title", "description", "license", "resource",
-    "tags", "timestamp", "scope", "publication", "basis", "generated",
-    "sources", "verified", "verified_at", "x-okfkb-verified-at",
+    "tags", "timestamp", "event_at", "scope", "publication", "basis",
+    "generated", "sources", "relations", "verified", "verified_at",
+    "x-okfkb-verified-at",
 )
 
 _NESTED_KEY_ORDER = (
     "id", "resource", "title", "author", "usage_count", "last_modified",
+    "rel", "target", "event_at", "tags",
     "x-okfkb-kind", "x-okfkb-issued", "x-okfkb-retrieved",
     "x-okfkb-via", "x-okfkb-snapshot", "x-okfkb-genre", "x-okfkb-raw",
     "by", "at",
@@ -65,17 +69,7 @@ def parse_frontmatter(text: str) -> tuple[dict[str, Any], str]:
     if end is None:
         raise FrontmatterError("unclosed YAML frontmatter")
 
-    entries: list[tuple[int, str]] = []
-    for raw in lines[1:end]:
-        line = raw.rstrip("\r\n")
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        indent = len(line) - len(line.lstrip(" "))
-        if line[indent:indent + 1] == "\t":
-            raise FrontmatterError(
-                "tabs are not supported for indentation in OKF frontmatter")
-        entries.append((indent, line[indent:]))
+    entries = _collect_entries(lines[1:end])
 
     meta: dict[str, Any] = {}
     if entries:
@@ -89,6 +83,44 @@ def parse_frontmatter(text: str) -> tuple[dict[str, Any], str]:
 
     body = "".join(lines[end + 1:])
     return meta, body
+
+
+def parse_yaml_mapping(text: str) -> dict[str, Any]:
+    """Parse a standalone YAML mapping document without ``---`` fences."""
+    if not isinstance(text, str):
+        raise FrontmatterError("YAML document must be text")
+    text = text.lstrip("\ufeff")
+    lines = text.splitlines()
+    if lines and lines[0].strip() == "---":
+        lines = lines[1:]
+    if lines and lines[-1].strip() in ("---", "..."):
+        lines = lines[:-1]
+    entries = _collect_entries(lines)
+    if not entries:
+        return {}
+    if entries[0][0] != 0:
+        raise FrontmatterError(
+            f"indented value without a key: {entries[0][1]!r}")
+    mapping, idx = _parse_block_mapping(entries, 0, 0)
+    if idx < len(entries):
+        raise FrontmatterError(
+            f"unexpected YAML line: {entries[idx][1]!r}")
+    return mapping
+
+
+def _collect_entries(raw_lines: list[str]) -> list[tuple[int, str]]:
+    entries: list[tuple[int, str]] = []
+    for raw in raw_lines:
+        line = raw.rstrip("\r\n")
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if line[indent:indent + 1] == "\t":
+            raise FrontmatterError(
+                "tabs are not supported for indentation in OKF frontmatter")
+        entries.append((indent, line[indent:]))
+    return entries
 
 
 def dump_document(meta: Mapping[str, Any], body: str = "") -> str:
@@ -413,7 +445,12 @@ def _dump_mapping(
             lines.append(f"{prefix}{key}:")
             lines.extend(_dump_block_list(val, indent + 2))
         else:
-            lines.append(f"{prefix}{key}: {_format_value(val)}")
+            formatted = (
+                _format_event_at(val)
+                if key == "event_at"
+                else _format_value(val)
+            )
+            lines.append(f"{prefix}{key}: {formatted}")
     return lines
 
 
@@ -437,6 +474,26 @@ def _dump_block_list(
         else:
             lines.append(f"{prefix}- {_format_value(item)}")
     return lines
+
+
+def _format_event_at(value: Any) -> str:
+    """Format ``event_at`` as a double-quoted string (or unquoted ``null``)."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        raise FrontmatterError("event_at must be a string or null, not bool")
+    if isinstance(value, int) and 1000 <= value <= 9999:
+        return json.dumps(f"{value:04d}", ensure_ascii=False)
+    if isinstance(value, datetime):
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise FrontmatterError(
+                f"event_at datetime must include timezone: {value!r}")
+        return json.dumps(value.isoformat(), ensure_ascii=False)
+    if isinstance(value, date):
+        return json.dumps(value.isoformat(), ensure_ascii=False)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    return _format_value(value)
 
 
 def _format_value(value: Any) -> str:

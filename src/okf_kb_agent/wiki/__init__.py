@@ -17,7 +17,12 @@ if TYPE_CHECKING:
         render_proposal,
         render_skill,
     )
-    from .frontmatter import FrontmatterError, dump_document, parse_frontmatter
+    from .frontmatter import (
+        FrontmatterError,
+        dump_document,
+        parse_frontmatter,
+        parse_yaml_mapping,
+    )
     from .graph import Edge, TraversalHit, WikiGraph, build_graph
     from .index import plan_indexes, stale_indexes, write_indexes
     from .model import (
@@ -30,6 +35,8 @@ if TYPE_CHECKING:
         find_wikilinks,
         iter_concepts,
         load_concept,
+        parse_event_at,
+        resolve_relation_target,
         scope_from_heading,
         scope_of,
         validate_meta,
@@ -114,12 +121,15 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "load_concept": (".model", "load_concept"),
     "load_eval_queries": (".synonyms", "load_eval_queries"),
     "load_history": (".evolution", "load_history"),
+    "parse_event_at": (".model", "parse_event_at"),
     "parse_frontmatter": (".frontmatter", "parse_frontmatter"),
+    "parse_yaml_mapping": (".frontmatter", "parse_yaml_mapping"),
     "pattern_for": (".search", "pattern_for"),
     "plan_indexes": (".index", "plan_indexes"),
     "propose_cluster": (".evolution", "propose_cluster"),
     "render_proposal": (".evolution", "render_proposal"),
     "render_skill": (".evolution", "render_skill"),
+    "resolve_relation_target": (".model", "resolve_relation_target"),
     "scope_from_heading": (".model", "scope_from_heading"),
     "scope_of": (".model", "scope_of"),
     "stale_indexes": (".index", "stale_indexes"),

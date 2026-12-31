@@ -1,7 +1,7 @@
 """Structural validation for an OKF wiki."""
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -20,13 +20,14 @@ from ._validate_provenance import (
     _normalize_fail_on,
     validate_provenance,
 )
-from .frontmatter import FrontmatterError, parse_frontmatter
+from .frontmatter import FrontmatterError, parse_frontmatter, parse_yaml_mapping
 from .model import (
     SUPPORTED_OKF_VERSIONS,
     extract_links,
     find_wikilinks,
     is_special,
     validate_meta,
+    validate_meta_warnings,
 )
 
 __all__ = [
@@ -36,8 +37,81 @@ __all__ = [
     "ValidationReport",
     "validate_evidence",
     "validate_provenance",
+    "validate_relations_file",
     "validate_wiki",
 ]
+
+RELATIONS_FILENAME = "okfkb-relations.yaml"
+
+
+def validate_relations_file(root: str | Path) -> list[str]:
+    """Validate optional ``<KB_ROOT>/okfkb-relations.yaml`` syntax and schema.
+
+    Phase 0 validates structure only (version, relation mappings, single-parent
+    constraint, and field types). Cycle/conflict/alias-collision checks are
+    deferred to later phases.
+    """
+    rel_path = Path(root) / RELATIONS_FILENAME
+    if not rel_path.exists():
+        return []
+    try:
+        text = rel_path.read_text(encoding="utf-8")
+        data = parse_yaml_mapping(text)
+    except (OSError, FrontmatterError) as exc:
+        return [f"{RELATIONS_FILENAME}: {exc}"]
+
+    errors: list[str] = []
+    version = data.get("version")
+    if isinstance(version, bool) or version != 1 or not isinstance(version, int):
+        errors.append(
+            f"{RELATIONS_FILENAME}: version must be integer 1 (got {version!r})"
+        )
+
+    relations = data.get("relations")
+    if not isinstance(relations, Mapping):
+        errors.append(f"{RELATIONS_FILENAME}: relations must be a mapping")
+        return errors
+
+    for rel_name, rule in relations.items():
+        if not isinstance(rel_name, str) or not rel_name.strip():
+            errors.append(
+                f"{RELATIONS_FILENAME}: relation key must be a non-empty string"
+            )
+            continue
+        prefix = f"{RELATIONS_FILENAME}: relations.{rel_name}"
+        if not isinstance(rule, Mapping):
+            errors.append(f"{prefix} must be a mapping")
+            continue
+        if "parent" in rule and rule["parent"] is not None:
+            parent_val = rule["parent"]
+            if not isinstance(parent_val, str) or not parent_val.strip():
+                errors.append(
+                    f"{prefix}.parent must be a non-empty string "
+                    "(single-parent tree only)"
+                )
+        if "inverse" in rule and rule["inverse"] is not None:
+            inv_val = rule["inverse"]
+            if not isinstance(inv_val, str) or not inv_val.strip():
+                errors.append(f"{prefix}.inverse must be a non-empty string")
+        if "transitive" in rule and rule["transitive"] is not None:
+            if not isinstance(rule["transitive"], bool):
+                errors.append(f"{prefix}.transitive must be a boolean")
+        if "symmetric" in rule and rule["symmetric"] is not None:
+            if not isinstance(rule["symmetric"], bool):
+                errors.append(f"{prefix}.symmetric must be a boolean")
+        if "description" in rule and rule["description"] is not None:
+            if not isinstance(rule["description"], str):
+                errors.append(f"{prefix}.description must be a string")
+        if "aliases" in rule and rule["aliases"] is not None:
+            aliases = rule["aliases"]
+            if (
+                not isinstance(aliases, list)
+                or not all(isinstance(a, str) and a.strip() for a in aliases)
+            ):
+                errors.append(
+                    f"{prefix}.aliases must be a list of non-empty strings"
+                )
+    return errors
 
 
 @dataclass
@@ -111,6 +185,8 @@ def validate_wiki(
         report.errors.append(f"wiki root does not exist: {root}")
         return report
 
+    report.errors.extend(validate_relations_file(root))
+
     special_links: dict[str, list[Any]] = {}
     for path in sorted(root.rglob("*.md")):
         rel = path.relative_to(root).as_posix()
@@ -135,6 +211,12 @@ def validate_wiki(
         body_offset = _calc_body_offset(raw_text)
         for message in validate_meta(meta):
             report.errors.append(f"{rel}: {message}")
+        for rule_id, message in validate_meta_warnings(meta):
+            full_msg = f"{rel}: {message}"
+            if rule_id in promoted_rules:
+                report.errors.append(full_msg)
+            else:
+                report.warnings.append(full_msg)
         for line, wikilink in find_wikilinks(body):
             report.warnings.append(
                 f"{rel}:{line}: unsupported WikiLink syntax {wikilink}; "

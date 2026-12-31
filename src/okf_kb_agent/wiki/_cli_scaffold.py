@@ -81,8 +81,23 @@ def initialize_wiki(root: Path, *, skills_dir: str | Path | list[str | Path]
                    "EvolutionLoop will be placed below this line -->\n\n"
                    + learned + "\n")
     agents.write_text(content, encoding="utf-8")
+
+    gitignore = root / ".gitignore"
+    if not gitignore.exists():
+        gitignore.write_text("# Derived OKF index\n.okf/\n", encoding="utf-8")
+    else:
+        existing = gitignore.read_text(encoding="utf-8")
+        lines = [line.strip() for line in existing.splitlines()]
+        if ".okf/" not in lines and ".okf" not in lines:
+            sep = "" if (not existing or existing.endswith("\n")) else "\n"
+            gitignore.write_text(
+                existing + f"{sep}# Derived OKF index\n.okf/\n",
+                encoding="utf-8",
+            )
+
     return {"index": index, "log": log, "agents": agents,
-            "skills": skills, "task_memory": task_memory}
+            "skills": skills, "task_memory": task_memory,
+            "gitignore": gitignore}
 
 
 def render_agents_md(skill_specs: list[dict[str, str]], *,

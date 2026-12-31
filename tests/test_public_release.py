@@ -66,6 +66,14 @@ class PublicReleaseTests(unittest.TestCase):
             text = path.read_text(encoding="utf-8")
             self.assertNotIn("source: EPO OPS", text, msg=str(path))
 
+    def test_guard_rejects_dot_okf_paths(self):
+        guard = _load_guard()
+        for rel in (".okf/index.sqlite3", ".okf/index.sqlite3-wal", "kb/.okf/cache.db"):
+            self.assertTrue(
+                any(pattern.search(rel) for pattern in guard.FORBIDDEN_PATHS),
+                msg=rel,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,6 +23,7 @@ FORBIDDEN_PATHS = (
     re.compile(r"^plan(/|$)"),
     re.compile(r"(^|/)BUNDLE_README\.md$"),
     re.compile(r"(^|/)\.env(?:\.(?!example$)|$)"),
+    re.compile(r"(^|/)\.okf(/|$)"),
     re.compile(r"(^|/)\.venv(/|$)"),
     re.compile(r"(^|/)__pycache__(/|$)"),
     re.compile(r"(^|/)\.ruff_cache(/|$)"),

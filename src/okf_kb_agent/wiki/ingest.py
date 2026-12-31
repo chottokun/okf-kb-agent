@@ -7,6 +7,7 @@ remains the single gate for OPS traffic.
 """
 from __future__ import annotations
 
+import copy
 import re
 from collections.abc import Mapping
 from datetime import datetime, timezone
@@ -29,6 +30,19 @@ _VOLATILE_META_KEYS = frozenset({
     "x-okfkb-verified-at",
     "generated",
     "verified",
+})
+_INGEST_OWNED_KEYS = _VOLATILE_META_KEYS | frozenset({
+    "type",
+    "title",
+    "description",
+    "resource",
+    "tags",
+    "scope",
+    "publication",
+    "basis",
+    "sources",
+    "applicants",
+    "family_id",
 })
 
 
@@ -265,7 +279,7 @@ def _stub_body(compact: str, parent: str) -> str:
 def _substantive_meta(meta: Mapping[str, Any]) -> dict[str, Any]:
     return {
         key: value for key, value in meta.items()
-        if key not in _VOLATILE_META_KEYS
+        if key in _INGEST_OWNED_KEYS and key not in _VOLATILE_META_KEYS
     }
 
 
@@ -309,6 +323,12 @@ def _write_concept_if_changed(
 
     new_meta = dict(meta)
     if existing_meta is not None:
+        # Preserve non-ingest-owned user/extension keys (e.g. event_at,
+        # relations, x-*), while keeping volatile ingest-owned keys under
+        # normal ingester control (so legacy verified_at still drops).
+        for key, value in existing_meta.items():
+            if key not in _INGEST_OWNED_KEYS:
+                new_meta[key] = copy.deepcopy(value)
         # Preserve existing verification history, while advancing any existing
         # generated.at timestamp on substantive rewrites so §5.3 flags stale
         # verifications against newly ingested content.

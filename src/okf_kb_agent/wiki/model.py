@@ -15,6 +15,7 @@ from .frontmatter import FrontmatterError, dump_document, parse_frontmatter
 
 __all__ = [
     "BASIS_VALUES",
+    "EVENT_AT_PRECISIONS",
     "EXPORT_FORMAT_VERSIONS",
     "EXPORT_SCOPES",
     "GENRE_VALUES",
@@ -24,6 +25,7 @@ __all__ = [
     "SCOPE_WEIGHTS",
     "SOURCE_ATTR_KEYS",
     "SUPPORTED_OKF_VERSIONS",
+    "SYNONYM_KEY_MAP",
     "ProvenanceEvent",
     "SourceEntry",
     "SourceRecord",
@@ -40,14 +42,17 @@ __all__ = [
     "is_transparent_heading",
     "iter_concepts",
     "load_concept",
+    "parse_event_at",
     "parse_source_entry",
     "relevance",
+    "resolve_relation_target",
     "resolve_source_genre",
     "scope_from_heading",
     "scope_of",
     "source_entry_from_mapping",
     "tokenize",
     "validate_meta",
+    "validate_meta_warnings",
     "write_concept",
 ]
 
@@ -85,6 +90,27 @@ from ._model_sources import (
 
 SPECIAL_FILES = {"index.md", "log.md"}
 _INDEX_RE = re.compile(r"^index(?:-\d+)?\.md$")
+
+EVENT_AT_PRECISIONS: tuple[str, ...] = ("year", "month", "day", "datetime")
+SYNONYM_KEY_MAP: dict[str, str] = {
+    "date": "event_at",
+    "event_date": "event_at",
+    "occurred_at": "event_at",
+    "happened_at": "event_at",
+    "published_at": "event_at",
+    "when": "event_at",
+    "related": "relations",
+    "links": "relations",
+    "refs": "relations",
+    "references": "relations",
+    "edges": "relations",
+}
+_EVENT_YEAR_RE = re.compile(r"^(\d{4})$")
+_EVENT_MONTH_RE = re.compile(r"^(\d{4})-(\d{2})$")
+_EVENT_DAY_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+_EVENT_DATETIME_RE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$"
+)
 
 _HEADING_RE = re.compile(r"^#\s+(.+?)\s*$", re.MULTILINE)
 _ANY_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
@@ -174,6 +200,25 @@ class Concept:
     def timestamp(self) -> str | None:
         value = self.meta.get("timestamp")
         return value if isinstance(value, str) else None
+
+    @property
+    def event_at(self) -> str | None:
+        """Return normalized ISO ``event_at`` string if present and valid."""
+        value = self.meta.get("event_at")
+        if value is None:
+            return None
+        try:
+            return parse_event_at(value)[0]
+        except ValueError:
+            return None
+
+    @property
+    def relations(self) -> list[dict[str, Any]]:
+        """Return raw ``relations`` mappings (empty list if omitted/invalid)."""
+        value = self.meta.get("relations")
+        if not isinstance(value, list):
+            return []
+        return [dict(item) for item in value if isinstance(item, Mapping)]
 
     @property
     def resource(self) -> str | None:
@@ -318,6 +363,184 @@ def scope_of(meta: dict[str, Any]) -> str:
     return "taxonomy"
 
 
+def parse_event_at(value: Any) -> tuple[str, str]:
+    """Validate and normalize an ``event_at`` value to ``(iso_str, precision)``.
+
+    Accepted precisions are ``year``, ``month``, ``day``, and timezone-aware
+    ``datetime``. Precision is never padded or inferred.
+    """
+    if isinstance(value, bool):
+        raise ValueError("event_at must be a string or null, not bool")
+    if isinstance(value, int):
+        if 1000 <= value <= 9999:
+            return f"{value:04d}", "year"
+        raise ValueError(
+            f"invalid event_at integer: {value!r} "
+            "(expected a quoted 4-digit year string)"
+        )
+    if isinstance(value, datetime):
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError(
+                f"event_at datetime must include timezone: {value!r}"
+            )
+        return value.isoformat(), "datetime"
+    if isinstance(value, date):
+        return value.isoformat(), "day"
+    if not isinstance(value, str):
+        raise ValueError(
+            f"event_at must be a string or null, got {type(value).__name__}"
+        )
+    if not value or not value.strip():
+        raise ValueError(
+            "event_at cannot be empty (omit the key or use null if unknown)"
+        )
+    cleaned = value.strip()
+    match = _EVENT_YEAR_RE.match(cleaned)
+    if match:
+        if int(match.group(1)) == 0:
+            raise ValueError(f"invalid event_at year: {value!r}")
+        return cleaned, "year"
+    match = _EVENT_MONTH_RE.match(cleaned)
+    if match:
+        year_num, month_num = int(match.group(1)), int(match.group(2))
+        if year_num == 0 or not (1 <= month_num <= 12):
+            raise ValueError(f"invalid event_at month: {value!r}")
+        return cleaned, "month"
+    if _EVENT_DAY_RE.match(cleaned):
+        try:
+            date.fromisoformat(cleaned)
+        except ValueError as exc:
+            raise ValueError(f"invalid event_at date: {value!r}") from exc
+        return cleaned, "day"
+    if _EVENT_DATETIME_RE.match(cleaned):
+        try:
+            parsed = datetime.fromisoformat(cleaned.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError(f"invalid event_at datetime: {value!r}") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError(
+                f"event_at datetime must include timezone: {value!r}"
+            )
+        return cleaned, "datetime"
+    raise ValueError(f"invalid event_at value: {value!r}")
+
+
+def resolve_relation_target(target: str) -> str | None:
+    """Validate and normalize a ``relations[].target`` reference.
+
+    Accepts a KB-root-relative POSIX path (e.g. ``concepts/note.md``) or a
+    bare note ID. Rejects external URLs, absolute paths, and parent escapes.
+    The target does not need to exist on disk.
+    """
+    if not isinstance(target, str):
+        return None
+    raw = target.strip()
+    if not raw:
+        return None
+    if bool(_SCHEME_RE.match(raw)) or raw.startswith("//"):
+        return None
+    clean = unquote(raw.split("#", 1)[0].split("?", 1)[0]).strip()
+    if not clean:
+        return None
+    if bool(_SCHEME_RE.match(clean)) or clean.startswith("//"):
+        return None
+    if clean.startswith("/") or clean.startswith("\\") or re.match(
+        r"^[A-Za-z]:", clean
+    ):
+        return None
+    candidate = posixpath.normpath(clean)
+    if candidate in ("", ".", "..") or candidate.startswith("../"):
+        return None
+    if candidate.startswith("/") or re.match(r"^[A-Za-z]:", candidate):
+        return None
+    return candidate
+
+
+def _validate_event_at_field(value: Any, label: str, errors: list[str]) -> None:
+    if value is None:
+        return
+    try:
+        parse_event_at(value)
+    except ValueError as exc:
+        errors.append(f"invalid {label}: {exc}")
+
+
+def _validate_relations_field(value: Any, errors: list[str]) -> None:
+    if value is None:
+        return
+    if not isinstance(value, list):
+        errors.append("relations must be a list of mappings")
+        return
+    for idx, item in enumerate(value):
+        prefix = f"relations[{idx}]"
+        if not isinstance(item, Mapping):
+            errors.append(f"{prefix} must be a mapping")
+            continue
+        rel_val = item.get("rel")
+        if not isinstance(rel_val, str) or not rel_val.strip():
+            errors.append(f"{prefix}.rel must be a non-empty string")
+        target_val = item.get("target")
+        if not isinstance(target_val, str) or not target_val.strip():
+            errors.append(f"{prefix}.target must be a non-empty string")
+        elif resolve_relation_target(target_val) is None:
+            errors.append(f"{prefix}.target is invalid: {target_val!r}")
+        if "event_at" in item and item["event_at"] is not None:
+            _validate_event_at_field(item["event_at"], f"{prefix}.event_at", errors)
+        if "tags" in item and item["tags"] is not None:
+            tags_val = item["tags"]
+            if (
+                not isinstance(tags_val, list)
+                or not all(isinstance(t, str) and t.strip() for t in tags_val)
+            ):
+                errors.append(f"{prefix}.tags must be a list of non-empty strings")
+
+
+def validate_meta_warnings(meta: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """Return non-fatal metadata warnings as ``(rule_id, message)`` pairs.
+
+    Emits ``M1`` for known synonym keys of ``event_at`` / ``relations`` and
+    ``M2`` for unquoted ``int`` / ``date`` / ``datetime`` values in
+    ``event_at``.
+    """
+    if not isinstance(meta, Mapping):
+        return []
+    warnings: list[tuple[str, str]] = []
+    for key in meta:
+        canonical = SYNONYM_KEY_MAP.get(key)
+        if canonical is not None:
+            warnings.append((
+                "M1",
+                f"[M1] synonym key {key!r} should use canonical key {canonical!r}",
+            ))
+    _check_event_at_m2(meta.get("event_at"), "event_at", warnings)
+    relations = meta.get("relations")
+    if isinstance(relations, list):
+        for idx, item in enumerate(relations):
+            if isinstance(item, Mapping) and "event_at" in item:
+                _check_event_at_m2(
+                    item["event_at"], f"relations[{idx}].event_at", warnings
+                )
+    return warnings
+
+
+def _check_event_at_m2(
+    value: Any,
+    label: str,
+    warnings: list[tuple[str, str]],
+) -> None:
+    if value is None or isinstance(value, bool):
+        return
+    if isinstance(value, (int, date, datetime)):
+        try:
+            parse_event_at(value)
+        except ValueError:
+            return
+        warnings.append((
+            "M2",
+            f"[M2] quote {label} as a string (got {type(value).__name__}: {value!r})",
+        ))
+
+
 def validate_meta(meta: dict[str, Any]) -> list[str]:
     """Return human-readable OKF metadata errors (empty when valid)."""
     errors: list[str] = []
@@ -427,6 +650,9 @@ def validate_meta(meta: dict[str, Any]) -> list[str]:
         if (not isinstance(x_verified_at, str)
                 or not _is_valid_iso_date(x_verified_at)):
             errors.append(f"invalid x-okfkb-verified-at: {x_verified_at}")
+
+    _validate_event_at_field(meta.get("event_at"), "event_at", errors)
+    _validate_relations_field(meta.get("relations"), errors)
     return errors
 
 

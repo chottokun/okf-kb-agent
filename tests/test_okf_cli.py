@@ -72,6 +72,8 @@ class CliTests(unittest.TestCase):
         self.assertIn("task_memory.md", agents)
         self.assertTrue((self.root / ".agents/skills/README.md").exists())
         self.assertTrue((self.root / ".agents/task_memory.md").exists())
+        self.assertTrue((self.root / ".gitignore").exists())
+        self.assertIn(".okf/", (self.root / ".gitignore").read_text("utf-8"))
 
     def test_init_writes_relative_skill_locations(self):
         skills = self.root / ".agents" / "skills"

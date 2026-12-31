@@ -34,6 +34,7 @@ STRICT_PROVENANCE_RULES = frozenset({"P2", "P4", "P5", "E1", "P9"})
 KNOWN_VALIDATION_RULES = frozenset({
     "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9",
     "E1", "E2", "E3", "E4",
+    "M1", "M2",
 })
 
 _UNVERIFIED_ALERT_START_RE = re.compile(
@@ -161,6 +162,11 @@ def _extract_verification(meta: Mapping[str, Any]) -> tuple[bool, date | None]:
 
 
 def _is_stub(meta: dict[str, Any]) -> bool:
+    """Return True for a real Markdown note tagged ``stub``.
+
+    Distinct from derived-index virtual stub nodes (missing target files
+    referenced by ``relations[].target``).
+    """
     tags = meta.get("tags")
     if isinstance(tags, list):
         return any(str(tag).strip().casefold() == "stub" for tag in tags)
