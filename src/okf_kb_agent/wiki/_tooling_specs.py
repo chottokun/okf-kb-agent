@@ -426,6 +426,180 @@ TOOL_SPECS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "okf_maint_report",
+        "description": (
+            "Generate a read-only maintenance folding candidate report "
+            "(relation folds, stub merges, unregistered relations, rule health, "
+            "bilateral discrepancies, correction candidates, and attention footer). "
+            "Does not modify canonical Markdown, relation rules, or create "
+            "maintenance.sqlite3."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "wiki": {"type": "string", "description": "Wiki root directory."},
+                "db_path": {
+                    "type": "string",
+                    "description": "Optional derived SQLite index path confined to root.",
+                },
+                "maint_db": {
+                    "type": "string",
+                    "description": "Optional maintenance sidecar SQLite path confined to root.",
+                },
+                "include_suppressed": {"type": "boolean", "default": False},
+                "correction_window_days": {
+                    "type": "integer", "minimum": 0, "maximum": 3650,
+                    "default": 7,
+                },
+                "promotion_threshold": {
+                    "type": "integer", "minimum": 1, "maximum": 1000,
+                    "default": 3,
+                },
+                "limit_per_section": {
+                    "type": "integer", "minimum": 1, "maximum": 500,
+                    "default": 50,
+                },
+            },
+            "required": ["wiki"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "okf_suppress_list",
+        "description": (
+            "List suppression entries from the maintenance sidecar SQLite "
+            "database (read-only; never creates maintenance.sqlite3)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "wiki": {"type": "string", "description": "Wiki root directory."},
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "relation_fold",
+                        "stub_merge",
+                        "unregistered_relation",
+                        "relation_candidate",
+                        "relation_conflict",
+                        "correction",
+                    ],
+                },
+                "status": {
+                    "type": "string",
+                    "enum": ["active", "expired", "all"],
+                    "default": "all",
+                },
+                "maint_db": {
+                    "type": "string",
+                    "description": "Optional maintenance sidecar SQLite path confined to root.",
+                },
+            },
+            "required": ["wiki"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "okf_suppress_add",
+        "description": (
+            "Add or refresh a suppression entry in the maintenance sidecar "
+            "SQLite database only (never modifies canonical Markdown or rules)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "wiki": {"type": "string", "description": "Wiki root directory."},
+                "candidate_key": {"type": "string"},
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "relation_fold",
+                        "stub_merge",
+                        "unregistered_relation",
+                        "relation_candidate",
+                        "relation_conflict",
+                        "correction",
+                    ],
+                },
+                "reason": {"type": "string"},
+                "ttl_days": {"type": "integer", "minimum": 1, "maximum": 3650},
+                "permanent": {"type": "boolean", "default": False},
+                "reeval_min_usage": {"type": "integer", "minimum": 1},
+                "reeval_on_rules_change": {"type": "boolean", "default": False},
+                "reeval_note": {"type": "string"},
+                "evidence_hash": {"type": "string"},
+                "actor": {"type": "string", "default": "operator"},
+                "db_path": {"type": "string"},
+                "maint_db": {"type": "string"},
+            },
+            "required": ["wiki", "candidate_key", "kind", "reason"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "okf_suppress_remove",
+        "description": (
+            "Remove a suppression entry from the maintenance sidecar SQLite "
+            "database only (never modifies canonical Markdown or rules)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "wiki": {"type": "string", "description": "Wiki root directory."},
+                "candidate_key": {"type": "string"},
+                "maint_db": {"type": "string"},
+            },
+            "required": ["wiki", "candidate_key"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "okf_correct",
+        "description": (
+            "Generate and validate a deterministic exact-match correction patch. "
+            "Defaults to apply=false (dry-run preview and validation only). "
+            "Even when apply=true, high_impact changes and validation failures "
+            "are refused without modifying canonical Markdown. "
+            "force_high_impact and git commit are CLI-only and not exposed here."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "wiki": {"type": "string", "description": "Wiki root directory."},
+                "note": {
+                    "type": "string",
+                    "description": "Relative .md note path inside wiki.",
+                },
+                "old": {"type": "string"},
+                "new": {"type": "string"},
+                "edits": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "note": {"type": "string"},
+                            "old": {"type": "string"},
+                            "new": {"type": "string"},
+                        },
+                        "required": ["note", "old", "new"],
+                        "additionalProperties": False,
+                    },
+                },
+                "reason": {"type": "string"},
+                "apply": {"type": "boolean", "default": False},
+                "strict_provenance": {"type": "boolean", "default": False},
+                "check_evidence": {"type": "boolean", "default": False},
+                "evidence_dir": {"type": "string"},
+                "no_rebuild_db": {"type": "boolean", "default": False},
+                "db_path": {"type": "string"},
+                "maint_db": {"type": "string"},
+                "actor": {"type": "string", "default": "operator"},
+            },
+            "required": ["wiki", "reason"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 

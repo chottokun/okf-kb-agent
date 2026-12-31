@@ -1156,6 +1156,97 @@ class ToolingTests(unittest.TestCase):
                 with self.assertRaises(ToolError):
                     dispatch_tool("okf_neighbors", bad_args, root=self.base)
 
+    def test_phase4_tooling_contracts_and_dispatch(self):
+        names = {spec["name"] for spec in TOOL_SPECS}
+        for tool_name in (
+            "okf_maint_report",
+            "okf_suppress_list",
+            "okf_suppress_add",
+            "okf_suppress_remove",
+            "okf_correct",
+        ):
+            self.assertIn(tool_name, names)
+
+        correct_spec = next(s for s in TOOL_SPECS if s["name"] == "okf_correct")
+        props = correct_spec["inputSchema"]["properties"]
+        self.assertFalse(props["apply"]["default"])
+        self.assertNotIn("force_high_impact", props)
+        self.assertNotIn("commit", props)
+
+        # Suppress add -> list -> remove touches only sidecar DB
+        added = dispatch_tool(
+            "okf_suppress_add",
+            {
+                "wiki": "wiki",
+                "candidate_key": "unregistered_relation:relies_on",
+                "kind": "unregistered_relation",
+                "reason": "intentional custom label",
+                "evidence_hash": "a" * 64,
+            },
+            root=self.base,
+        )
+        self.assertEqual(added["candidate_key"], "unregistered_relation:relies_on")
+        listed = dispatch_tool("okf_suppress_list", {"wiki": "wiki"}, root=self.base)
+        self.assertEqual(len(listed), 1)
+        removed = dispatch_tool(
+            "okf_suppress_remove",
+            {"wiki": "wiki", "candidate_key": "unregistered_relation:relies_on"},
+            root=self.base,
+        )
+        self.assertTrue(removed["removed"])
+
+        # okf_correct refuses high_impact even when apply=true
+        a_before = (self.wiki / "a.md").read_text(encoding="utf-8")
+        res_hi = dispatch_tool(
+            "okf_correct",
+            {
+                "wiki": "wiki",
+                "note": "a.md",
+                "old": "See [b](b.md).",
+                "new": "See [a](a.md).",
+                "reason": "change link",
+                "apply": True,
+            },
+            root=self.base,
+        )
+        self.assertEqual(res_hi["status"], "needs_owner_review")
+        self.assertFalse(res_hi["applied"])
+        self.assertTrue(res_hi["high_impact"])
+        self.assertEqual((self.wiki / "a.md").read_text(encoding="utf-8"), a_before)
+
+        # Reject CLI-only flags and path escapes
+        with self.assertRaises(ToolError):
+            dispatch_tool(
+                "okf_correct",
+                {
+                    "wiki": "wiki",
+                    "note": "a.md",
+                    "old": "alloy",
+                    "new": "metal",
+                    "reason": "test",
+                    "force_high_impact": True,
+                },
+                root=self.base,
+            )
+        with self.assertRaises(ToolError):
+            dispatch_tool(
+                "okf_correct",
+                {
+                    "wiki": "wiki",
+                    "note": "../outside.md",
+                    "old": "a",
+                    "new": "b",
+                    "reason": "escape",
+                },
+                root=self.base,
+            )
+        with self.assertRaises(ToolError):
+            dispatch_tool(
+                "okf_maint_report",
+                {"wiki": "wiki", "maint_db": "../escape.sqlite3"},
+                root=self.base,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -316,6 +316,194 @@ def dispatch_tool(name: str, arguments: dict[str, Any],
     if name == "okf_ingest_epo":
         return _ingest_epo(wiki, arguments, root=root_path)
 
+    if name == "okf_maint_report":
+        from .maintenance import build_maintenance_report
+
+        db_path = _resolve_optional_path(
+            arguments, "db_path", root_path, kind="file_or_new"
+        )
+        maint_db = _resolve_optional_path(
+            arguments, "maint_db", root_path, kind="file_or_new"
+        )
+        return build_maintenance_report(
+            wiki,
+            db_path=db_path,
+            maint_db=maint_db,
+            include_suppressed=_boolean(arguments, "include_suppressed", False),
+            correction_window_days=_bounded_int(
+                arguments, "correction_window_days", 7, 0, 3650
+            ),
+            promotion_threshold=_bounded_int(
+                arguments, "promotion_threshold", 3, 1, 1000
+            ),
+            limit_per_section=_bounded_int(
+                arguments, "limit_per_section", 50, 1, 500
+            ),
+            auto_sync=True,
+        )
+
+    if name == "okf_suppress_list":
+        from ._maint_schema import CANDIDATE_KINDS
+        from .suppression import SuppressionStore
+
+        kind = _optional_string(arguments, "kind")
+        if kind is not None and kind not in CANDIDATE_KINDS:
+            raise ToolError(
+                f"kind must be one of {', '.join(CANDIDATE_KINDS)}"
+            )
+        status = _choice(arguments, "status", ("active", "expired", "all"), "all")
+        maint_db = _resolve_optional_path(
+            arguments, "maint_db", root_path, kind="file_or_new"
+        )
+        store = SuppressionStore(wiki, maint_db=maint_db)
+        return [e.as_dict() for e in store.list(kind=kind, status=status)]
+
+    if name == "okf_suppress_add":
+        from ._maint_schema import CANDIDATE_KINDS
+        from .maintenance import find_candidate_evidence
+        from .suppression import DEFAULT_TTL_DAYS, SuppressionStore
+
+        candidate_key = _required_string(arguments, "candidate_key")
+        kind = _choice(arguments, "kind", CANDIDATE_KINDS, "")
+        reason = _required_string(arguments, "reason")
+        permanent = _boolean(arguments, "permanent", False)
+        raw_ttl = arguments.get("ttl_days")
+        if raw_ttl is not None and permanent:
+            raise ToolError("ttl_days and permanent are mutually exclusive")
+        ttl_days = (
+            _bounded_int(arguments, "ttl_days", DEFAULT_TTL_DAYS, 1, 3650)
+            if raw_ttl is not None
+            else None
+        )
+        reeval_rules: dict[str, Any] = {}
+        if arguments.get("reeval_min_usage") is not None:
+            reeval_rules["min_usage_count"] = _min_int(
+                arguments, "reeval_min_usage", 1, 1
+            )
+        if _boolean(arguments, "reeval_on_rules_change", False):
+            reeval_rules["on_rules_change"] = True
+
+        if permanent:
+            ttl_mode = "permanent"
+        elif ttl_days is not None:
+            ttl_mode = "ttl"
+        elif reeval_rules:
+            ttl_mode = "conditional"
+        else:
+            ttl_mode = "ttl"
+            ttl_days = DEFAULT_TTL_DAYS
+
+        db_path = _resolve_optional_path(
+            arguments, "db_path", root_path, kind="file_or_new"
+        )
+        maint_db = _resolve_optional_path(
+            arguments, "maint_db", root_path, kind="file_or_new"
+        )
+        ev_hash = _optional_string(arguments, "evidence_hash")
+        if ev_hash is not None:
+            ev_hash = ev_hash.strip()
+            if not ev_hash:
+                raise ToolError("evidence_hash must not be empty")
+            ev_json = "{}"
+        else:
+            found = find_candidate_evidence(
+                wiki, candidate_key, db_path=db_path, auto_sync=True
+            )
+            if found is None:
+                raise ToolError(
+                    f"candidate_key not found in current report: {candidate_key}"
+                )
+            ev_hash = found["evidence_hash"]
+            ev_json = found["evidence_json"]
+
+        store = SuppressionStore(wiki, maint_db=maint_db)
+        try:
+            entry = store.add(
+                candidate_key,
+                kind,
+                reason=reason,
+                evidence_hash=ev_hash,
+                evidence_json=ev_json,
+                ttl_mode=ttl_mode,
+                ttl_days=ttl_days,
+                reeval_rules=reeval_rules or None,
+                reeval_note=_optional_string(arguments, "reeval_note"),
+                actor=_optional_string(arguments, "actor") or "operator",
+            )
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
+        return entry.as_dict()
+
+    if name == "okf_suppress_remove":
+        from .suppression import SuppressionStore
+
+        candidate_key = _required_string(arguments, "candidate_key")
+        maint_db = _resolve_optional_path(
+            arguments, "maint_db", root_path, kind="file_or_new"
+        )
+        store = SuppressionStore(wiki, maint_db=maint_db)
+        removed = store.remove(candidate_key)
+        return {"candidate_key": candidate_key, "removed": removed}
+
+    if name == "okf_correct":
+        from .correction import CorrectionError, apply_correction
+
+        if "force_high_impact" in arguments or "commit" in arguments:
+            raise ToolError(
+                "force_high_impact and commit are CLI-only and not allowed via MCP"
+            )
+        reason = _required_string(arguments, "reason")
+        apply_flag = _boolean(arguments, "apply", False)
+        raw_edits = arguments.get("edits")
+        if raw_edits is not None:
+            if not isinstance(raw_edits, list) or not raw_edits:
+                raise ToolError("edits must be a non-empty array")
+            edits: list[dict[str, str]] = []
+            for item in raw_edits:
+                if not isinstance(item, dict):
+                    raise ToolError("each edit must be an object")
+                note = _required_string(item, "note")
+                old_val = _required_string(item, "old")
+                new_val = item.get("new")
+                if not isinstance(new_val, str):
+                    raise ToolError("edit.new must be a string")
+                edits.append({"note": note, "old": old_val, "new": new_val})
+        else:
+            note = _required_string(arguments, "note")
+            old_val = _required_string(arguments, "old")
+            new_val = arguments.get("new")
+            if not isinstance(new_val, str):
+                raise ToolError("new must be a string")
+            edits = [{"note": note, "old": old_val, "new": new_val}]
+
+        db_path = _resolve_optional_path(
+            arguments, "db_path", root_path, kind="file_or_new"
+        )
+        maint_db = _resolve_optional_path(
+            arguments, "maint_db", root_path, kind="file_or_new"
+        )
+        evidence_dir = _resolve_optional_path(
+            arguments, "evidence_dir", root_path, kind="existing_dir"
+        )
+        try:
+            return apply_correction(
+                wiki,
+                edits,
+                reason=reason,
+                dry_run=not apply_flag,
+                force_high_impact=False,
+                strict_provenance=_boolean(arguments, "strict_provenance", False),
+                check_evidence=_boolean(arguments, "check_evidence", False),
+                evidence_dir=evidence_dir,
+                no_rebuild_db=_boolean(arguments, "no_rebuild_db", False),
+                db_path=db_path,
+                maint_db=maint_db,
+                commit=False,
+                actor=_optional_string(arguments, "actor") or "operator",
+            )
+        except CorrectionError as exc:
+            raise ToolError(str(exc)) from exc
+
     raise ToolError(f"tool is declared but not dispatched: {name}")
 
 

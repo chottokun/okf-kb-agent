@@ -645,6 +645,11 @@ OKF_MCP_TOKEN="$(openssl rand -hex 24)" \
 | `okf_stats` | 件数・Pattern 判定 | なし |
 | `okf_index` | 索引の検査／再生成 | あり |
 | `okf_ingest_epo` | EPO 取り込み | あり |
+| `okf_maint_report` | 定期メンテナンス畳み込み候補レポート（読み取り専用、`maintenance.sqlite3` は新規作成しない） | なし |
+| `okf_suppress_list` | 抑止リスト一覧参照（読み取り専用、`maintenance.sqlite3` は新規作成しない） | なし |
+| `okf_suppress_add` | 抑止エントリの登録・更新（sidecar `maintenance.sqlite3` のみ変更） | あり（sidecar のみ） |
+| `okf_suppress_remove` | 抑止エントリの解除（sidecar `maintenance.sqlite3` のみ変更） | あり（sidecar のみ） |
+| `okf_correct` | 差分パッチ生成・検証・低影響 correction 適用（既定 `apply=false`、`force_high_impact`/`commit` は CLI 専用） | 条件付（`apply=true` かつ低影響・全検証通過時のみ） |
 
 MCP クライアント設定例（任意の MCP 対応クライアント）:
 
@@ -686,6 +691,9 @@ curl -s -H "Authorization: Bearer $OKF_MCP_TOKEN" \
 - `okf_neighbors` は非重み付け BFS による近傍・最短経路数・`path`・`link_contexts` のみを返し（`hops<=3` / `top_n<=50` で切り詰め、`requested` / `effective` を明示）、スコアリングやルーティング判断は持たない。
 - `okf_ingest_epo` の `offline` は既定 `true`。ネットワーク取得は
   EPO スキルがキャッシュ欠損を確認した後だけ `false` にする。
+- `okf_correct` の `apply` は既定 `false`（プレビューと検証のみ）。`apply=true` 明示時でも
+  `high_impact=true` または検証失敗時は正本を変更せず拒否し、`force_high_impact` と
+  `commit` パラメータは MCP スキーマに公開しない（CLI 専用）。
 - `okf_search` / `okf_context` は `backend=qdrant` と
   `embedding_url` / `qdrant_url` / `embedding_style` などを受け取れます。
   秘匿値は引数より `QDRANT_API_KEY` / `OKF_EMBEDDING_API_KEY` の
@@ -972,3 +980,87 @@ okf pulls <wiki> [note] [--include-stubs | --no-stubs] [--db PATH] [--json]
 
 - 重複突合では `explicit_both > explicit_src > inferred_inverse > inferred_symmetric > inferred_parent > inferred_transitive` の優先順で論理エッジ 1 件に名寄せし、由来を明示します。
 - `--transitive` はデータ側閉路を `visited` 集合で遮断し、深さ上限（既定 3、最大 6）と経路全体の `--as-of` / `--event-as-of` 連動で安全に探索します。
+
+定期メンテナンス（抑止リスト・`maint-report`・`correction` 自動適用）は §15 を参照してください。
+
+## 15. 定期メンテナンス・抑止リスト・correction 自動適用（Phase 4）
+
+Phase 4 では、派生索引（`index.sqlite3`）とは別の **sidecar SQLite**
+`<KB_ROOT>/.okf/maintenance.sqlite3`（`--maint-db` / `OKF_MAINT_DB` で上書き可）に
+運用者の抑止履歴（`suppressions`）と修正監査記録（`correction_records`）を永続化します。
+いずれのテーブルにも `weight` / `confidence` / `score` などの重み列は設けません。
+
+### sidecar DB の独立性
+
+- `index.sqlite3` を削除・全件再構築（`okf sqlite <wiki> --force`）しても、
+  `maintenance.sqlite3` に記録された抑止リストと修正履歴は失われません。
+- 読み取り操作（`okf suppress list`、`okf maint-report`、`okf correct --history`、
+  `okf_suppress_list`、`okf_maint_report`）は `maintenance.sqlite3` が未作成のときに
+  ファイルを新規作成しません。
+
+### `okf maint-report`（畳み込み候補レポート）
+
+正本 Markdown と `okfkb-relations.yaml` を一切変更しない読み取り専用レポートです。
+
+```bash
+okf maint-report <wiki> [--db PATH] [--maint-db PATH] \
+  [--include-suppressed] [--correction-window-days 7] \
+  [--promotion-threshold 3] [--limit-per-section 50] [--json]
+```
+
+- 出力カテゴリ:
+  - `relation_folds`: 正規化一致・接頭辞/接尾辞一致・保守的編集距離による類似関係ペア
+  - `stub_merges`: 仮想スタブ同士の表記ゆれ、および実体ノードと一致する `stub_to_real_match`
+  - `unregistered_relations`: `okfkb-relations.yaml` 未登録ラベルの頻度順一覧
+    （任意のラベル辞書 `<KB_ROOT>/okfkb-relation-labels.md` があれば `in_label_dict` を補助表示。不在でもエラーになりません）
+  - `rule_health`: R1〜R5 の診断、孤立逆関係（`orphan_inverses`）、無効化規則（`disabled_rules`）
+  - `bilateral_discrepancies`: 非対称関係の双方向同一ラベル・逆関係不一致（エラーにしません）
+  - `correction_candidates`: 同一ファイル・近接期間・高類似 claim 対
+- 末尾の `attention_footer` に要確認項目（`rule_health.errors` と直近の失敗/要確認 correction）と、
+  却下常連（`reject_count >= promotion_threshold`）の昇格候補を数行まとめます。
+
+### `okf suppress`（抑止リスト）
+
+```bash
+okf suppress list <wiki> [--kind KIND] [--status active|expired|all] [--maint-db PATH] [--json]
+okf suppress add <wiki> <candidate_key> --kind KIND --reason "<TEXT>" \
+  [--ttl-days N | --permanent] [--reeval-min-usage N] [--reeval-on-rules-change] \
+  [--reeval-note "<TEXT>"] [--evidence-hash SHA256] [--db PATH] [--maint-db PATH] [--json]
+okf suppress remove <wiki> <candidate_key> [--maint-db PATH] [--json]
+okf suppress prune <wiki> [--apply] [--maint-db PATH] [--json]
+```
+
+- `--ttl-days` / `--permanent` / 再評価条件を省略した場合の既定は `--ttl-days 90` です。
+- 期限切れ（`ttl_expired`）、根拠ハッシュ変化（`evidence_changed`）、
+  構造化再評価条件の成立（`reeval_trigger`）で自動的に再浮上します（抑止行自体は自動削除しません）。
+- 再却下時は `reject_count` が増加し、昇格候補として `attention_footer` に現れます。
+
+### `okf correct`（差分パッチ検証・自動適用）
+
+```bash
+okf correct <wiki> <note_path> (--old "<TEXT>" | --old-file PATH) \
+  (--new "<TEXT>" | --new-file PATH) --reason "<TEXT>" \
+  [--dry-run] [--force-high-impact] [--strict-provenance] \
+  [--check-evidence] [--evidence-dir PATH] [--no-rebuild-db] \
+  [--db PATH] [--maint-db PATH] [--commit] [--actor ACTOR] [--json]
+
+okf correct <wiki> --spec <SPEC_JSON> --reason "<TEXT>" [同上オプション]
+okf correct <wiki> --history [--limit N] [--status STATUS] [--maint-db PATH] [--json]
+```
+
+- 検証フロー:
+  1. パス閉じ込め（`<wiki>` 配下の実在 `.md` のみ）と `old != new` の検証。
+  2. 完全一致の一意性チェック（0 件は `target_not_found`、2 件以上は `ambiguous_target`）。
+  3. unified diff 生成と高影響 5 基準の静的判定:
+     - 変更ファイル数 > 1
+     - diff の追加 + 削除行数 > 10
+     - 総行数 >= 10 のファイルで変更行比率 > 25%
+     - frontmatter 構造キー（`type`, `basis`, `sources`, `verified`, `generated`, `relations`, `event_at`, `x-okfkb-revisions`, `okf_version`）の変更
+     - 相対 Markdown リンク先 `](...)` の変更/追加/削除
+  4. 非破壊検証: `git apply --check`（非 git 環境または `git` 不在時は stdlib unified diff 検証へフォールバックし `git_apply_check="skipped_non_git"` を記録）→ `parse_frontmatter` 構文検査 → シャドウコピー上の KB 全体 `validate_wiki`。
+  5. `--dry-run` は検証と diff 出力のみ行い正本を変更しません。
+  6. 適用時は同一ディレクトリ一時ファイル + `os.replace()` で原子的に書き込み、複数ファイル途中の失敗時は退避バイト列からロールバックします。
+  7. 既存の `index.sqlite3` がある場合は `--no-rebuild-db` が無い限り自動同期します。
+  8. `--commit` 明示時のみ、対象ファイルに既存 staged 差分がないことを確認した上で対象ファイルだけをコミットします。未コミット時の推奨コマンドはローカル絶対パスを含まない相対パスで出力します。
+  9. 試行ごとに一意な `record_id` で `correction_records` に追記記録します。
+- 失敗系（`target_not_found`, `ambiguous_target`, `needs_owner_review`, `validation_failed`, `apply_failed_rolled_back`）は正本を 1 バイトも変更せず終了コード `1` で停止します。

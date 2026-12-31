@@ -55,11 +55,13 @@ class McpServerTests(unittest.TestCase):
     def test_tools_list_and_call(self):
         listed = self.request("tools/list")
         tools = listed["result"]["tools"]
-        self.assertEqual(len(tools), 11)
+        self.assertEqual(len(tools), 16)
         self.assertEqual({tool["name"] for tool in tools}, {
             "okf_search", "okf_context", "okf_traverse", "okf_neighbors",
             "okf_validate", "okf_candidate_check", "okf_links", "okf_claims",
             "okf_stats", "okf_index", "okf_ingest_epo",
+            "okf_maint_report", "okf_suppress_list", "okf_suppress_add",
+            "okf_suppress_remove", "okf_correct",
         })
         called = self.request("tools/call", {
             "name": "okf_search",
@@ -126,7 +128,7 @@ class McpServerTests(unittest.TestCase):
         self.assertEqual(responses[0]["id"], "a")
         self.assertEqual(responses[0]["result"], {})
         self.assertEqual(responses[1]["error"]["code"], -32700)
-        self.assertEqual(len(responses[2]["result"]["tools"]), 11)
+        self.assertEqual(len(responses[2]["result"]["tools"]), 16)
 
     def test_search_schema_declares_filter_params(self):
         listed = self.request("tools/list")
@@ -460,6 +462,64 @@ class McpServerTests(unittest.TestCase):
         self.assertFalse(mdata["found"])
         self.assertIn("anchor concept not found", mdata["error"])
         self.assertEqual(mdata["neighbors"], [])
+
+    def test_phase4_mcp_tools_and_safety(self):
+        write(self.wiki, "a.md", node(
+            "type: Note\ntitle: Amorphous alloy\n",
+            "# Amorphous alloy\nA teh metallic glass.\n"))
+        maint_db = self.wiki / ".okf" / "maintenance.sqlite3"
+        self.assertFalse(maint_db.exists())
+
+        # Read-only tools do not create maintenance.sqlite3
+        r_list = self.request("tools/call", {
+            "name": "okf_suppress_list",
+            "arguments": {"wiki": "wiki"},
+        })
+        self.assertFalse(r_list["result"]["isError"])
+        self.assertEqual(json.loads(r_list["result"]["content"][0]["text"]), [])
+        self.assertFalse(maint_db.exists())
+
+        r_rep = self.request("tools/call", {
+            "name": "okf_maint_report",
+            "arguments": {"wiki": "wiki"},
+        })
+        self.assertFalse(r_rep["result"]["isError"])
+        self.assertIn("summary", json.loads(r_rep["result"]["content"][0]["text"]))
+        self.assertFalse(maint_db.exists())
+
+        # okf_correct defaults to apply=false and does not expose force_high_impact/commit
+        listed = self.request("tools/list")
+        correct_spec = next(
+            t for t in listed["result"]["tools"] if t["name"] == "okf_correct"
+        )
+        props = correct_spec["inputSchema"]["properties"]
+        self.assertFalse(props["apply"]["default"])
+        self.assertNotIn("force_high_impact", props)
+        self.assertNotIn("commit", props)
+
+        r_corr = self.request("tools/call", {
+            "name": "okf_correct",
+            "arguments": {
+                "wiki": "wiki",
+                "note": "a.md",
+                "old": "teh metallic",
+                "new": "the metallic",
+                "reason": "fix typo",
+            },
+        })
+        self.assertFalse(r_corr["result"]["isError"])
+        cdata = json.loads(r_corr["result"]["content"][0]["text"])
+        self.assertEqual(cdata["status"], "dry_run_ok")
+        self.assertFalse(cdata["applied"])
+        self.assertIn("teh metallic", (self.wiki / "a.md").read_text(encoding="utf-8"))
+
+        # Path escape rejected
+        r_esc = self.request("tools/call", {
+            "name": "okf_suppress_list",
+            "arguments": {"wiki": "wiki", "maint_db": "../escape.sqlite3"},
+        })
+        self.assertTrue(r_esc["result"]["isError"])
+        self.assertIn("escapes", r_esc["result"]["content"][0]["text"])
 
 
 if __name__ == "__main__":

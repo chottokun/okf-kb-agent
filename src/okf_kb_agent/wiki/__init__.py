@@ -6,6 +6,12 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .context import ContextBundle, ContextResolver
+    from .correction import (
+        CorrectionError,
+        apply_correction,
+        assess_correction_impact,
+        list_correction_records,
+    )
     from .embeddings import GemmaEmbedder, HttpEmbedder
     from .evolution import (
         FlowCluster,
@@ -25,6 +31,18 @@ if TYPE_CHECKING:
     )
     from .graph import Edge, TraversalHit, WikiGraph, build_graph
     from .index import plan_indexes, stale_indexes, write_indexes
+    from .maintenance import (
+        build_maintenance_report,
+        collect_unfiltered_candidates,
+        find_candidate_evidence,
+    )
+    from .suppression import (
+        SuppressionEntry,
+        SuppressionStore,
+        compute_evidence_hash,
+        evaluate_suppression,
+        make_candidate_key,
+    )
     from .model import (
         SCOPE_WEIGHTS,
         Concept,
@@ -101,6 +119,7 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "Concept": (".model", "Concept"),
     "ContextBundle": (".context", "ContextBundle"),
     "ContextResolver": (".context", "ContextResolver"),
+    "CorrectionError": (".correction", "CorrectionError"),
     "Edge": (".graph", "Edge"),
     "EffectiveRule": (".relations_rules", "EffectiveRule"),
     "EventTime": (".time_axis", "EventTime"),
@@ -127,6 +146,8 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "SourceRateLimitError": (".verify", "SourceRateLimitError"),
     "SourceVerifier": (".verify", "SourceVerifier"),
     "SourceVerifyError": (".verify", "SourceVerifyError"),
+    "SuppressionEntry": (".suppression", "SuppressionEntry"),
+    "SuppressionStore": (".suppression", "SuppressionStore"),
     "SynonymIndex": (".synonyms", "SynonymIndex"),
     "TraversalHit": (".graph", "TraversalHit"),
     "ValidationReport": (".validate", "ValidationReport"),
@@ -135,25 +156,34 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "WikiGraph": (".graph", "WikiGraph"),
     "analyse_flows": (".evolution", "analyse_flows"),
     "apply_cluster": (".evolution", "apply_cluster"),
+    "apply_correction": (".correction", "apply_correction"),
+    "assess_correction_impact": (".correction", "assess_correction_impact"),
     "build_graph": (".graph", "build_graph"),
+    "build_maintenance_report": (".maintenance", "build_maintenance_report"),
     "classify_target": (".verify", "classify_target"),
     "claim_history": (".temporal_query", "claim_history"),
+    "collect_unfiltered_candidates": (".maintenance", "collect_unfiltered_candidates"),
     "compare_event_time": (".time_axis", "compare_event_time"),
+    "compute_evidence_hash": (".suppression", "compute_evidence_hash"),
     "concept_pulls": (".relations_engine", "concept_pulls"),
     "dedup_and_merge_relations": (".relations_engine", "dedup_and_merge_relations"),
     "dump_document": (".frontmatter", "dump_document"),
+    "evaluate_suppression": (".suppression", "evaluate_suppression"),
     "evaluate_synonyms": (".synonyms", "evaluate_synonyms"),
     "expand_transitive": (".relations_engine", "expand_transitive"),
     "extract_links": (".model", "extract_links"),
     "extract_recorded_at": (".time_axis", "extract_recorded_at"),
     "extract_sections": (".model", "extract_sections"),
+    "find_candidate_evidence": (".maintenance", "find_candidate_evidence"),
     "find_wikilinks": (".model", "find_wikilinks"),
     "get_backend": (".search", "get_backend"),
     "iter_concepts": (".model", "iter_concepts"),
+    "list_correction_records": (".correction", "list_correction_records"),
     "load_concept": (".model", "load_concept"),
     "load_eval_queries": (".synonyms", "load_eval_queries"),
     "load_history": (".evolution", "load_history"),
     "load_relation_rules": (".relations_rules", "load_relation_rules"),
+    "make_candidate_key": (".suppression", "make_candidate_key"),
     "match_event_as_of": (".time_axis", "match_event_as_of"),
     "match_event_range": (".time_axis", "match_event_range"),
     "normalize_recorded_at": (".time_axis", "normalize_recorded_at"),

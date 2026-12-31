@@ -18,6 +18,7 @@ from ._cli_scaffold import (
     initialize_wiki,
     render_agents_md,
 )
+from ._maint_schema import CANDIDATE_KINDS, CORRECTION_STATUSES
 from .model import (
     EXPORT_FORMAT_VERSIONS,
     EXPORT_SCOPES,
@@ -624,6 +625,177 @@ def _parser() -> argparse.ArgumentParser:
                          help="exclude virtual stubs")
     p_pulls.add_argument("--db", default=None, help="SQLite database path")
     p_pulls.add_argument("--json", action="store_true", help="output JSON report")
+
+    p_suppress = sub.add_parser(
+        "suppress",
+        help="manage the maintenance suppression list (sidecar SQLite)",
+    )
+    suppress_sub = p_suppress.add_subparsers(dest="suppress_command", required=True)
+
+    p_sup_list = suppress_sub.add_parser("list", help="list suppression entries")
+    p_sup_list.add_argument("dir", help="wiki root directory")
+    p_sup_list.add_argument("--kind", choices=list(CANDIDATE_KINDS), default=None)
+    p_sup_list.add_argument(
+        "--status", choices=("active", "expired", "all"), default="all"
+    )
+    p_sup_list.add_argument(
+        "--maint-db", default=None, help="maintenance sidecar SQLite path"
+    )
+    p_sup_list.add_argument("--json", action="store_true", help="output JSON list")
+
+    p_sup_add = suppress_sub.add_parser(
+        "add", help="add or refresh a suppression entry"
+    )
+    p_sup_add.add_argument("dir", help="wiki root directory")
+    p_sup_add.add_argument("candidate_key", help="canonical candidate key")
+    p_sup_add.add_argument("--kind", choices=list(CANDIDATE_KINDS), required=True)
+    p_sup_add.add_argument("--reason", required=True, help="rejection reason")
+    ttl_group = p_sup_add.add_mutually_exclusive_group()
+    ttl_group.add_argument(
+        "--ttl-days", type=int, default=None, metavar="N",
+        help="suppress for N days (default: 90 when no TTL/permanent/reeval flag)",
+    )
+    ttl_group.add_argument(
+        "--permanent", action="store_true",
+        help="suppress permanently (manual remove only)",
+    )
+    p_sup_add.add_argument(
+        "--reeval-min-usage", type=int, default=None, metavar="N",
+        help="resurface when usage count reaches N",
+    )
+    p_sup_add.add_argument(
+        "--reeval-on-rules-change", action="store_true",
+        help="resurface when okfkb-relations.yaml changes",
+    )
+    p_sup_add.add_argument(
+        "--reeval-note", default=None, help="human-readable re-evaluation note"
+    )
+    p_sup_add.add_argument(
+        "--evidence-hash", default=None,
+        help="explicit SHA-256 evidence hash (skips auto-lookup)",
+    )
+    p_sup_add.add_argument(
+        "--actor", default="operator", help="actor recorded on the entry"
+    )
+    p_sup_add.add_argument("--db", default=None, help="SQLite index database path")
+    p_sup_add.add_argument(
+        "--maint-db", default=None, help="maintenance sidecar SQLite path"
+    )
+    p_sup_add.add_argument("--json", action="store_true", help="output JSON entry")
+
+    p_sup_rm = suppress_sub.add_parser("remove", help="remove a suppression entry")
+    p_sup_rm.add_argument("dir", help="wiki root directory")
+    p_sup_rm.add_argument("candidate_key", help="canonical candidate key")
+    p_sup_rm.add_argument(
+        "--maint-db", default=None, help="maintenance sidecar SQLite path"
+    )
+    p_sup_rm.add_argument("--json", action="store_true", help="output JSON result")
+
+    p_sup_prune = suppress_sub.add_parser(
+        "prune", help="preview or delete expired suppression entries"
+    )
+    p_sup_prune.add_argument("dir", help="wiki root directory")
+    p_sup_prune.add_argument(
+        "--apply", action="store_true",
+        help="delete expired entries (default: dry-run preview)",
+    )
+    p_sup_prune.add_argument(
+        "--maint-db", default=None, help="maintenance sidecar SQLite path"
+    )
+    p_sup_prune.add_argument("--json", action="store_true", help="output JSON result")
+
+    p_maint = sub.add_parser(
+        "maint-report",
+        help="read-only maintenance folding candidate report",
+    )
+    p_maint.add_argument("dir", help="wiki root directory")
+    p_maint.add_argument("--db", default=None, help="SQLite index database path")
+    p_maint.add_argument(
+        "--maint-db", default=None, help="maintenance sidecar SQLite path"
+    )
+    p_maint.add_argument(
+        "--include-suppressed", action="store_true",
+        help="include actively suppressed candidates in report sections",
+    )
+    p_maint.add_argument(
+        "--correction-window-days", type=int, default=7,
+        help="max recorded_at gap in days for correction candidate pairs (default: 7)",
+    )
+    p_maint.add_argument(
+        "--promotion-threshold", type=int, default=3,
+        help="reject_count threshold for promotion_candidates footer (default: 3)",
+    )
+    p_maint.add_argument(
+        "--limit-per-section", type=int, default=50,
+        help="max items emitted per section (summary keeps full counts; default: 50)",
+    )
+    p_maint.add_argument("--json", action="store_true", help="output JSON report")
+
+    p_correct = sub.add_parser(
+        "correct",
+        help="generate, validate, and apply deterministic correction patches",
+    )
+    p_correct.add_argument("dir", help="wiki root directory")
+    p_correct.add_argument(
+        "note_path", nargs="?", default=None,
+        help="relative .md note path (omit when using --spec or --history)",
+    )
+    old_group = p_correct.add_mutually_exclusive_group()
+    old_group.add_argument("--old", default=None, help="exact target text to replace")
+    old_group.add_argument("--old-file", default=None, help="read target text from file")
+    new_group = p_correct.add_mutually_exclusive_group()
+    new_group.add_argument("--new", default=None, help="replacement text")
+    new_group.add_argument("--new-file", default=None, help="read replacement text from file")
+    p_correct.add_argument("--spec", default=None, help="JSON spec file with edits[]")
+    p_correct.add_argument("--reason", default=None, help="correction reason")
+    p_correct.add_argument(
+        "--dry-run", action="store_true",
+        help="validate and emit unified diff without modifying files",
+    )
+    p_correct.add_argument(
+        "--force-high-impact", action="store_true",
+        help="allow applying corrections flagged as high_impact (CLI only)",
+    )
+    p_correct.add_argument(
+        "--strict-provenance", action="store_true",
+        help="promote provenance contradictions to errors during validation",
+    )
+    p_correct.add_argument(
+        "--check-evidence", action="store_true",
+        help="run evidence snapshot checks during validation",
+    )
+    p_correct.add_argument(
+        "--evidence-dir", default=None,
+        help="override evidence directory during validation",
+    )
+    p_correct.add_argument(
+        "--no-rebuild-db", action="store_true",
+        help="skip syncing existing derived index.sqlite3 after apply",
+    )
+    p_correct.add_argument("--db", default=None, help="SQLite index database path")
+    p_correct.add_argument(
+        "--maint-db", default=None, help="maintenance sidecar SQLite path"
+    )
+    p_correct.add_argument(
+        "--commit", action="store_true",
+        help="stage and commit only target file(s) after apply (CLI only)",
+    )
+    p_correct.add_argument(
+        "--actor", default="operator", help="actor recorded in correction_records"
+    )
+    p_correct.add_argument(
+        "--history", action="store_true",
+        help="read-only listing of correction_records",
+    )
+    p_correct.add_argument(
+        "--limit", type=int, default=50,
+        help="max records returned by --history (default: 50)",
+    )
+    p_correct.add_argument(
+        "--status", choices=list(CORRECTION_STATUSES), default=None,
+        help="filter --history by status",
+    )
+    p_correct.add_argument("--json", action="store_true", help="output JSON result")
 
     return parser
 
