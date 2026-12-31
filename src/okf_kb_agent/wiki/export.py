@@ -4,11 +4,12 @@ from __future__ import annotations
 import json
 import re
 import xml.etree.ElementTree as ET
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from .export_filter import filter_export_bundle
 from .frontmatter import FrontmatterError, parse_frontmatter
 from .model import (
     EXPORT_FORMAT_VERSIONS,
@@ -638,6 +639,9 @@ def export_bundle(
     format_version: int = 2,
     scope: str = "all",
     generated_at: str | None = None,
+    exclude_tags: Iterable[str] = (),
+    scrub_terms: Mapping[str, str] | None = None,
+    scrub_home_paths: bool | None = None,
 ) -> dict[str, Any]:
     """Export one or more KBs into a single viewer JSON bundle."""
     if not kb_specs:
@@ -680,7 +684,12 @@ def export_bundle(
                 if prefixed not in all_warnings:
                     all_warnings.append(prefixed)
         bundle["warnings"] = all_warnings
-    return bundle
+    return filter_export_bundle(
+        bundle,
+        exclude_tags=exclude_tags,
+        scrub_terms=scrub_terms,
+        scrub_home_paths=scrub_home_paths,
+    )
 
 
 def write_export_bundle(
@@ -691,6 +700,9 @@ def write_export_bundle(
     format_version: int = 2,
     scope: str = "all",
     generated_at: str | None = None,
+    exclude_tags: Iterable[str] = (),
+    scrub_terms: Mapping[str, str] | None = None,
+    scrub_home_paths: bool | None = None,
 ) -> dict[str, Any]:
     """Export KB bundle and write JSON to ``out_path``."""
     bundle = export_bundle(
@@ -699,6 +711,9 @@ def write_export_bundle(
         format_version=format_version,
         scope=scope,
         generated_at=generated_at,
+        exclude_tags=exclude_tags,
+        scrub_terms=scrub_terms,
+        scrub_home_paths=scrub_home_paths,
     )
     target = Path(out_path)
     target.parent.mkdir(parents=True, exist_ok=True)

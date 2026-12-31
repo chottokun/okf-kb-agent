@@ -490,7 +490,54 @@ def _parser() -> argparse.ArgumentParser:
         default="all",
         help="which collections to export (default: all)",
     )
+    p_export.add_argument(
+        "--exclude-tag",
+        action="append",
+        default=None,
+        metavar="TAG",
+        help="exclude concepts carrying TAG and scrub references (repeatable)",
+    )
+    p_export.add_argument(
+        "--scrub-term",
+        action="append",
+        default=None,
+        metavar="OLD=NEW",
+        help="replace literal term OLD with NEW across exported strings (repeatable)",
+    )
+    p_export.add_argument(
+        "--scrub-home-paths",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="scrub user home directory paths (default: enabled when excluding tags or scrubbing terms)",
+    )
     p_export.add_argument("--json", action="store_true", help="output summary as JSON when --out is given")
+
+    p_check_export = sub.add_parser(
+        "check-export",
+        help="verify an exported JSON bundle has no excluded tags, scrub terms, or home paths",
+    )
+    p_check_export.add_argument("file", help="exported JSON bundle file path")
+    p_check_export.add_argument(
+        "--exclude-tag",
+        action="append",
+        default=None,
+        metavar="TAG",
+        help="excluded tag to check for (repeatable)",
+    )
+    p_check_export.add_argument(
+        "--scrub-term",
+        action="append",
+        default=None,
+        metavar="OLD[=NEW]",
+        help="scrub term OLD (or OLD=NEW); fails if OLD remains (repeatable)",
+    )
+    p_check_export.add_argument(
+        "--scrub-home-paths",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="check for user home directory paths (default: enabled)",
+    )
+    p_check_export.add_argument("--json", action="store_true", help="output check result as JSON")
 
     p_claims = sub.add_parser(
         "claims",

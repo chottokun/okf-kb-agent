@@ -357,6 +357,21 @@ def _cmd_candidate_check(args: argparse.Namespace) -> int:
 
 
 
+def _parse_scrub_terms(raw_items: list[str] | None, *, allow_bare: bool = False) -> dict[str, str]:
+    terms: dict[str, str] = {}
+    for item in raw_items or []:
+        if "=" in item:
+            old, new = item.split("=", 1)
+        elif allow_bare:
+            old, new = item, ""
+        else:
+            raise ValueError(f"invalid --scrub-term {item!r}: expected OLD=NEW")
+        if not old:
+            raise ValueError(f"invalid --scrub-term {item!r}: OLD must be non-empty")
+        terms[old] = new
+    return terms
+
+
 def _cmd_export(args: argparse.Namespace) -> int:
     from .export import export_bundle, write_export_bundle
 
@@ -372,6 +387,9 @@ def _cmd_export(args: argparse.Namespace) -> int:
             return 1
         kb_specs.append((p, labels[idx] if idx < len(labels) else None))
 
+    exclude_tags = tuple(args.exclude_tag or ())
+    scrub_terms = _parse_scrub_terms(args.scrub_term)
+
     cache_dirs = [Path(c) for c in args.cache_dir] if args.cache_dir else None
     if args.out:
         bundle = write_export_bundle(
@@ -380,6 +398,9 @@ def _cmd_export(args: argparse.Namespace) -> int:
             cache_dirs=cache_dirs,
             format_version=args.format_version,
             scope=args.scope,
+            exclude_tags=exclude_tags,
+            scrub_terms=scrub_terms or None,
+            scrub_home_paths=args.scrub_home_paths,
         )
         if args.json:
             summary = {
@@ -406,8 +427,50 @@ def _cmd_export(args: argparse.Namespace) -> int:
             cache_dirs=cache_dirs,
             format_version=args.format_version,
             scope=args.scope,
+            exclude_tags=exclude_tags,
+            scrub_terms=scrub_terms or None,
+            scrub_home_paths=args.scrub_home_paths,
         )
         print(json.dumps(bundle, ensure_ascii=False, indent=1, default=str))
+    return 0
+
+
+def _cmd_check_export(args: argparse.Namespace) -> int:
+    from .export_filter import check_export_bundle
+
+    scrub_terms = _parse_scrub_terms(args.scrub_term, allow_bare=True)
+    exclude_tags = tuple(args.exclude_tag or ())
+
+    bundle_path = Path(args.file)
+    if not bundle_path.is_file():
+        print(f"error: export file not found: {args.file}", file=sys.stderr)
+        return 1
+    try:
+        bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"error: failed to read export JSON: {exc}", file=sys.stderr)
+        return 1
+    if not isinstance(bundle, dict):
+        if args.json:
+            print(json.dumps({"ok": False, "error": "expected top-level JSON object", "leftovers": []}))
+        else:
+            print("error: expected top-level JSON object", file=sys.stderr)
+        return 1
+
+    leftovers = check_export_bundle(
+        bundle,
+        exclude_tags=exclude_tags,
+        scrub_terms=scrub_terms or None,
+        scrub_home_paths=args.scrub_home_paths,
+    )
+    if args.json:
+        print(json.dumps({"ok": not leftovers, "leftovers": leftovers}, ensure_ascii=False))
+        return 1 if leftovers else 0
+    if leftovers:
+        for item in leftovers:
+            print(item)
+        return 1
+    print("OK")
     return 0
 
 
@@ -477,6 +540,7 @@ OPS_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "verify-source": _cmd_verify_source,
     "candidate-check": _cmd_candidate_check,
     "export": _cmd_export,
+    "check-export": _cmd_check_export,
     "claims": _cmd_claims,
     "convert-v03": _cmd_convert_v03,
     "stamp-generated": _cmd_stamp,
