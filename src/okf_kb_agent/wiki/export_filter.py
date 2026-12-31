@@ -140,7 +140,7 @@ def _scrub_string(
         if old in result:
             result = result.replace(old, new)
 
-    # Windows before Unix so c:/Users/... is replaced as a single path.
+    # Windows before Unix so c:/Users/... is replaced as a single path.  # public-guard: allow
     if cfg.scrub_home_paths:
         result = _WIN_HOME_RE.sub(lambda m: f"~{m.group('sep')}" if m.group("sep") else "~", result)
         result = _UNIX_HOME_RE.sub(lambda m: "~/" if m.group("sep") else "~", result)

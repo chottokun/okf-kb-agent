@@ -70,7 +70,7 @@ def _make_sample_kb(root: Path, name: str = "kb-example") -> Path:
         body=(
             "See [Secret](secret-note.md) and plain secret-note mention.\n"
             "Also note the private/draft tag is not applied here.\n"
-            "Unix path /home/alice/work/doc.md and Win path C:\\Users\\alice\\work\\doc.md.\n"
+            "Unix path /home/alice/work/doc.md and Win path C:\\Users\\alice\\work\\doc.md.\n"  # public-guard: allow
             "KB ref: kb-example.\n"
         ),
     )
@@ -185,8 +185,8 @@ class TestExportFilter(unittest.TestCase):
             self.assertNotIn("secret-note", pub["body"])
             self.assertIn(EXCLUDED_NOTE_LABEL, pub["body"])
             self.assertNotIn("private/draft", pub["body"])
-            self.assertNotIn("/home/alice/", pub["body"])
-            self.assertIn("~/work/doc.md", pub["body"])
+            self.assertNotIn("/home/alice/", pub["body"])  # public-guard: allow
+            self.assertIn("~/work/doc.md", pub["body"])  # public-guard: allow
             self.assertNotIn("C:\\Users\\alice\\", pub["body"])
             self.assertIn("~\\work\\doc.md", pub["body"])
             self.assertNotIn("kb-example", pub["body"])
@@ -219,7 +219,7 @@ class TestExportFilter(unittest.TestCase):
                     "title": "Leaky",
                     "description": "clean",
                     "tags": ["private/draft"],
-                    "body": "path /home/bob/data.txt",
+                    "body": "path /home/bob/data.txt",  # public-guard: allow
                     "links": [],
                 }
             ],
@@ -575,9 +575,9 @@ class TestExportFilter(unittest.TestCase):
                     "tags": ["public"],
                     "links": [],
                     "body": (
-                        "/home/alice/a.md /Users/bob/b.md "
-                        "C:\\Users\\carol\\c.md c:/Users/dave/d.md "
-                        "end=/home/eve. (/Users/frank)"
+                        "/home/alice/a.md /Users/bob/b.md "  # public-guard: allow
+                        "C:\\Users\\carol\\c.md c:/Users/dave/d.md "  # public-guard: allow
+                        "end=/home/eve. (/Users/frank)"  # public-guard: allow
                     ),
                 }
             ],
@@ -594,7 +594,7 @@ class TestExportFilter(unittest.TestCase):
         # filter with explicit scrub_home_paths=True even without tags/terms
         filtered = filter_export_bundle(bundle, scrub_home_paths=True)
         body = filtered["concepts"][0]["body"]
-        self.assertEqual(body, "~/a.md ~/b.md ~\\c.md ~/d.md end=~. (~)")
+        self.assertEqual(body, "~/a.md ~/b.md ~\\c.md ~/d.md end=~. (~)")  # public-guard: allow
         self.assertEqual(check_export_bundle(filtered), [])
 
         # filter with scrub_home_paths=False preserves home paths
@@ -615,7 +615,7 @@ class TestExportFilter(unittest.TestCase):
             self.assertFalse(json.loads(buf.getvalue())["ok"])
 
             home_file = root / "home.json"
-            home_file.write_text(json.dumps({"note": "/Users/alice/doc.md"}), encoding="utf-8")
+            home_file.write_text(json.dumps({"note": "/Users/alice/doc.md"}), encoding="utf-8")  # public-guard: allow
             buf = io.StringIO()
             with redirect_stdout(buf):
                 rc = okf_main(["check-export", str(home_file), "--json"])
