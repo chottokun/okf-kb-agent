@@ -6,6 +6,14 @@ semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Standalone static HTML visualization export (`okf_kb_agent.wiki.viz_export`)
+  for reference pulls, explicit/inferred relations, virtual stub gaps, and
+  the dual time axis. Refusal/exclusion/scrub policy is operator-supplied
+  via arguments or an external policy config file; the CLI fails closed
+  when no policy config is found unless `--allow-unconfigured` is passed.
+
 ### Changed
 
 - Decomposed oversized modules across the package into cohesive internal
