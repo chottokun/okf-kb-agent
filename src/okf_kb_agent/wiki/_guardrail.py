@@ -6,6 +6,10 @@ exclusions and process polarity negations.
 
 ``is_negated`` represents process/property polarity negation (e.g. field-free
 vs field-annealed) and is strictly decoupled from ``excluded_elements``.
+
+Vocabulary tables live outside Python core in external YAML configuration
+loaded via :mod:`okf_kb_agent.wiki.domain_config`; text fallback extraction
+runs only when the caller supplies a non-empty :class:`ChemicalVocab`.
 """
 from __future__ import annotations
 
@@ -14,63 +18,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from .domain_config import ChemicalVocab
+
 GuardrailDecision = Literal[
     "ALLOW_MERGE",
     "SPLIT_CHILD",
     "SPLIT_SIBLING",
     "BLOCK_CONFLICT",
 ]
-
-IUPAC_ELEMENTS: frozenset[str] = frozenset({
-    # Period 1
-    "H", "He",
-    # Period 2
-    "Li", "Be", "B", "C", "N", "O", "F", "Ne",
-    # Period 3
-    "Na", "Mg", "Al", "Si", "P", "S", "Cl", "Ar",
-    # Period 4
-    "K", "Ca", "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni",
-    "Cu", "Zn", "Ga", "Ge", "As", "Se", "Br", "Kr",
-    # Period 5
-    "Rb", "Sr", "Y", "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd",
-    "Ag", "Cd", "In", "Sn", "Sb", "Te", "I", "Xe",
-    # Period 6
-    "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd",
-    "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu",
-    "Hf", "Ta", "W", "Re", "Os", "Ir", "Pt", "Au", "Hg", "Tl",
-    "Pb", "Bi", "Po", "At", "Rn",
-    # Period 7
-    "Fr", "Ra", "Ac", "Th", "Pa", "U", "Np", "Pu", "Am", "Cm",
-    "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr",
-    "Rf", "Db", "Sg", "Bh", "Hs", "Mt", "Ds", "Rg", "Cn", "Nh",
-    "Fl", "Mc", "Lv", "Ts", "Og",
-})
-
-_ELEMENT_BY_LOWER: dict[str, str] = {sym.casefold(): sym for sym in IUPAC_ELEMENTS}
-
-_ALLOY_ANCHOR_ELEMENTS: frozenset[str] = frozenset({
-    "Fe", "Co", "Ni", "Al", "Ti", "Cu", "Si", "Nb", "Zr", "Cr", "Mn", "Mo",
-    "Mg", "Zn", "Nd", "Sm", "Dy", "Tb", "Pr", "Gd", "Pt", "Pd", "Au", "Ag",
-    "Li", "Na", "Ga", "Ge", "Sn", "Pb", "Bi", "Ta", "Hf", "W", "V", "Y",
-    "La", "Ce", "B", "P", "C", "N",
-})
-
-_JP_ELEMENT_NAMES: tuple[tuple[str, str], ...] = (
-    ("コバルト", "Co"),
-    ("ニッケル", "Ni"),
-    ("ニオブ", "Nb"),
-    ("ホウ素", "B"),
-    ("ケイ素", "Si"),
-    ("クロム", "Cr"),
-    ("リン", "P"),
-    ("鉛", "Pb"),
-    ("銅", "Cu"),
-    ("鉄", "Fe"),
-)
-
-_JP_NON_ELEMENT_EXCLUSIONS: tuple[tuple[str, str], ...] = (
-    ("希土類", "rare-earth-free"),
-)
 
 _FENCED_CODE_RE = re.compile(r"```.*?```|~~~.*?~~~", re.DOTALL)
 _INLINE_CODE_RE = re.compile(r"`[^`]*`")
@@ -98,20 +53,6 @@ _EXCL_LOWER_FREE_RE = re.compile(
 _EXCL_MU_PREFIX_RE = re.compile(r"無([A-Z][a-z]?)(?![A-Za-z])")
 
 _EXCL_JP_CONTEXT_SUFFIX = r"\s*(?:フリー|を含まない|不含|非含有|無添加)"
-
-_PROCESS_NEGATION_PATTERNS: tuple[str, ...] = (
-    "無磁場",
-    "非磁場",
-    "磁場なし",
-    "無加圧",
-    "無焼鈍",
-    "無電解",
-    "non-magnetic-field",
-    "field-free",
-    "zero-field",
-    "without magnetic field",
-    "without annealing",
-)
 
 
 @dataclass(frozen=True)
@@ -305,68 +246,78 @@ def _clean_text_for_fallback(text: str) -> str:
 
 def _extract_fallback_symbols(
     text: str,
+    vocab: ChemicalVocab,
 ) -> tuple[frozenset[str], frozenset[str], bool, frozenset[str]]:
+    if vocab.is_empty:
+        return frozenset(), frozenset(), False, frozenset()
+
     cleaned = _clean_text_for_fallback(text)
     chem: set[str] = set()
     excl: set[str] = set()
     neg_conds: set[str] = set()
 
-    # Case-sensitive hyphenated composition chains (e.g. Fe-Si-B-Nb-Cu)
-    for match in _HYPHEN_CHAIN_RE.finditer(cleaned):
-        raw_parts = re.split(r"[\-\u2013\u2014]", match.group(1))
-        parsed_syms: list[str] = []
-        valid = True
-        for part in raw_parts:
-            tm = _TOKEN_SYM_RE.match(part)
-            if not tm or tm.group(1) not in IUPAC_ELEMENTS:
-                valid = False
-                break
-            parsed_syms.append(tm.group(1))
-        if valid and len(parsed_syms) >= 2:
-            chem.update(parsed_syms)
+    elements = vocab.elements
+    element_by_lower = vocab.element_by_lower
+    anchors = vocab.alloy_anchor_elements
 
-    # Lowercase slug composition chains (e.g. fe-si-b-nb-cu)
-    for match in _LOWER_SLUG_CHAIN_RE.finditer(cleaned):
-        raw_parts = match.group(1).split("-")
-        parsed_syms = []
-        valid = True
-        for part in raw_parts:
-            sym = _ELEMENT_BY_LOWER.get(part)
-            if sym is None:
-                valid = False
-                break
-            parsed_syms.append(sym)
-        if valid and len(parsed_syms) >= 3 and (set(parsed_syms) & _ALLOY_ANCHOR_ELEMENTS):
-            chem.update(parsed_syms)
+    if elements:
+        # Case-sensitive hyphenated composition chains (e.g. Fe-Si-B-Nb-Cu)
+        for match in _HYPHEN_CHAIN_RE.finditer(cleaned):
+            raw_parts = re.split(r"[\-\u2013\u2014]", match.group(1))
+            parsed_syms: list[str] = []
+            valid = True
+            for part in raw_parts:
+                tm = _TOKEN_SYM_RE.match(part)
+                if not tm or tm.group(1) not in elements:
+                    valid = False
+                    break
+                parsed_syms.append(tm.group(1))
+            if valid and len(parsed_syms) >= 2:
+                chem.update(parsed_syms)
 
-    # Exclusion patterns: case-sensitive symbol + JP/EN exclusion phrase
-    for match in _EXCL_SUFFIX_RE.finditer(cleaned):
-        sym = match.group(1)
-        if sym in IUPAC_ELEMENTS:
-            excl.add(sym)
+        # Exclusion patterns: case-sensitive symbol + JP/EN exclusion phrase
+        for match in _EXCL_SUFFIX_RE.finditer(cleaned):
+            sym = match.group(1)
+            if sym in elements:
+                excl.add(sym)
 
-    for match in _EXCL_LOWER_FREE_RE.finditer(cleaned):
-        sym = _ELEMENT_BY_LOWER.get(match.group(1))
-        if sym is not None and sym in _ALLOY_ANCHOR_ELEMENTS:
-            excl.add(sym)
+        for match in _EXCL_MU_PREFIX_RE.finditer(cleaned):
+            sym = match.group(1)
+            if sym in elements:
+                excl.add(sym)
 
-    for match in _EXCL_MU_PREFIX_RE.finditer(cleaned):
-        sym = match.group(1)
-        if sym in IUPAC_ELEMENTS:
-            excl.add(sym)
+    if element_by_lower and anchors:
+        # Lowercase slug composition chains (e.g. fe-si-b-nb-cu)
+        for match in _LOWER_SLUG_CHAIN_RE.finditer(cleaned):
+            raw_parts = match.group(1).split("-")
+            parsed_syms = []
+            valid = True
+            for part in raw_parts:
+                sym = element_by_lower.get(part)
+                if sym is None:
+                    valid = False
+                    break
+                parsed_syms.append(sym)
+            if valid and len(parsed_syms) >= 3 and (set(parsed_syms) & anchors):
+                chem.update(parsed_syms)
 
-    for jp_name, sym in _JP_ELEMENT_NAMES:
+        for match in _EXCL_LOWER_FREE_RE.finditer(cleaned):
+            sym = element_by_lower.get(match.group(1))
+            if sym is not None and sym in anchors:
+                excl.add(sym)
+
+    for jp_name, sym in vocab.jp_element_names:
         if re.search(rf"{re.escape(jp_name)}{_EXCL_JP_CONTEXT_SUFFIX}", cleaned):
             excl.add(sym)
 
-    for jp_name, tag in _JP_NON_ELEMENT_EXCLUSIONS:
+    for jp_name, tag in vocab.jp_non_element_exclusions:
         if re.search(rf"{re.escape(jp_name)}{_EXCL_JP_CONTEXT_SUFFIX}", cleaned):
             neg_conds.add(tag)
 
     # Process/property negation polarity (never derived from excluded_elements)
     folded = cleaned.casefold()
     is_negated = False
-    for phrase in _PROCESS_NEGATION_PATTERNS:
+    for phrase in vocab.process_negation_patterns:
         if phrase.casefold() in folded:
             is_negated = True
             neg_conds.add(phrase)
@@ -392,8 +343,12 @@ def extract_symbol_profile(
     title: str = "",
     body: str = "",
     text: str = "",
+    vocab: ChemicalVocab | None = None,
 ) -> SymbolProfile:
-    """Build a :class:`SymbolProfile` from ``x-okfkb-domain`` with text fallback."""
+    """Build a :class:`SymbolProfile` from ``x-okfkb-domain``.
+
+    Text fallback extraction runs only when a non-empty ``vocab`` is supplied.
+    """
     domain = meta.get("x-okfkb-domain") if isinstance(meta, Mapping) else None
     has_chem_key = False
     has_excl_key = False
@@ -419,9 +374,15 @@ def extract_symbol_profile(
             has_neg_cond_key = True
             neg_conds = _normalize_element_set(domain["negated_conditions"])
 
-    if not (has_chem_key and has_excl_key and has_neg_key):
+    if (
+        vocab is not None
+        and not vocab.is_empty
+        and not (has_chem_key and has_excl_key and has_neg_key)
+    ):
         combined = "\n".join(part for part in (title, text, body) if part)
-        fb_chem, fb_excl, fb_neg, fb_neg_conds = _extract_fallback_symbols(combined)
+        fb_chem, fb_excl, fb_neg, fb_neg_conds = _extract_fallback_symbols(
+            combined, vocab
+        )
         if not has_chem_key:
             chem = fb_chem
         if not has_excl_key:
@@ -439,16 +400,26 @@ def extract_symbol_profile(
     )
 
 
-def extract_symbol_profile_from_concept(concept: Any) -> SymbolProfile:
+def extract_symbol_profile_from_concept(
+    concept: Any,
+    *,
+    vocab: ChemicalVocab | None = None,
+) -> SymbolProfile:
     """Extract a :class:`SymbolProfile` from a :class:`Concept` instance."""
     meta = getattr(concept, "meta", None)
     title = getattr(concept, "title", "")
     body = getattr(concept, "body", "")
     path = getattr(concept, "path", None)
     stem = path.stem if path is not None else ""
-    return extract_symbol_profile(meta, title=title, body=body, text=stem)
+    return extract_symbol_profile(meta, title=title, body=body, text=stem, vocab=vocab)
 
 
-def extract_symbol_profile_from_term(term: str) -> SymbolProfile:
+def extract_symbol_profile_from_term(
+    term: str,
+    *,
+    vocab: ChemicalVocab | None = None,
+) -> SymbolProfile:
     """Extract a :class:`SymbolProfile` from a bare term, tag, or slug."""
-    return extract_symbol_profile(None, text=term)
+    if vocab is None or vocab.is_empty:
+        return SymbolProfile()
+    return extract_symbol_profile(None, text=term, vocab=vocab)

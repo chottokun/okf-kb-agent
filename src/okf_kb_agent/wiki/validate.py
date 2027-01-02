@@ -35,6 +35,7 @@ __all__ = [
     "KNOWN_VALIDATION_RULES",
     "STRICT_PROVENANCE_RULES",
     "ValidationReport",
+    "validate_domain_config_file",
     "validate_evidence",
     "validate_provenance",
     "validate_relations_file",
@@ -42,6 +43,14 @@ __all__ = [
 ]
 
 RELATIONS_FILENAME = "okfkb-relations.yaml"
+DOMAIN_CONFIG_FILENAME = "okfkb-domain.yaml"
+
+
+def validate_domain_config_file(root: str | Path) -> list[str]:
+    """Validate optional ``<KB_ROOT>/okfkb-domain.yaml`` syntax and schema."""
+    from .domain_config import load_domain_config
+
+    return [diag.message for diag in load_domain_config(root).errors()]
 
 
 def validate_relations_file(root: str | Path) -> list[str]:
@@ -192,10 +201,20 @@ def validate_wiki(
         return report
 
     report.errors.extend(validate_relations_file(root))
+    from .domain_config import load_domain_config
     from .relations_rules import load_relation_rules
 
     ruleset = load_relation_rules(root)
     for diag in ruleset.warnings():
+        if diag.code in promoted_rules:
+            report.errors.append(diag.message)
+        else:
+            report.warnings.append(diag.message)
+
+    domain_cfg = load_domain_config(root)
+    for diag in domain_cfg.errors():
+        report.errors.append(diag.message)
+    for diag in domain_cfg.warnings():
         if diag.code in promoted_rules:
             report.errors.append(diag.message)
         else:
@@ -289,8 +308,10 @@ def validate_wiki(
         else:
             report.warnings.append(message)
 
-    # Pass 2b: domain/scope checks (S1, S2)
-    for rule_id, message in _validate_domain_and_scopes(parsed):
+    # Pass 2b: domain/scope checks (S1 always active; S2 gated by okfkb-domain.yaml)
+    for rule_id, message in _validate_domain_and_scopes(
+        parsed, check_chemical_s2=domain_cfg.chemical_guardrail_enabled
+    ):
         if rule_id in promoted_rules:
             report.errors.append(message)
         else:
@@ -343,6 +364,8 @@ def _has_scope_disambiguation(links: list[Any]) -> bool:
 
 def _validate_domain_and_scopes(
     parsed: Mapping[str, Any],
+    *,
+    check_chemical_s2: bool = False,
 ) -> list[tuple[str, str]]:
     """Return ``(rule_id, message)`` findings for rules S1 and S2."""
     findings: list[tuple[str, str]] = []
@@ -352,26 +375,27 @@ def _validate_domain_and_scopes(
         links = entry[2]
 
         # S2: intra-node x-okfkb-domain chemical_symbols vs excluded_elements conflict
-        domain = meta.get("x-okfkb-domain")
-        if isinstance(domain, Mapping):
-            raw_chem = domain.get("chemical_symbols")
-            raw_excl = domain.get("excluded_elements")
-            if isinstance(raw_chem, list) and isinstance(raw_excl, list):
-                chem_set = {
-                    item.strip() for item in raw_chem
-                    if isinstance(item, str) and item.strip()
-                }
-                excl_set = {
-                    item.strip() for item in raw_excl
-                    if isinstance(item, str) and item.strip()
-                }
-                overlap = sorted(chem_set & excl_set)
-                if overlap:
-                    findings.append((
-                        "S2",
-                        f"{rel}: [S2] x-okfkb-domain self-contradiction: "
-                        f"elements in both chemical_symbols and excluded_elements: {overlap}",
-                    ))
+        if check_chemical_s2:
+            domain = meta.get("x-okfkb-domain")
+            if isinstance(domain, Mapping):
+                raw_chem = domain.get("chemical_symbols")
+                raw_excl = domain.get("excluded_elements")
+                if isinstance(raw_chem, list) and isinstance(raw_excl, list):
+                    chem_set = {
+                        item.strip() for item in raw_chem
+                        if isinstance(item, str) and item.strip()
+                    }
+                    excl_set = {
+                        item.strip() for item in raw_excl
+                        if isinstance(item, str) and item.strip()
+                    }
+                    overlap = sorted(chem_set & excl_set)
+                    if overlap:
+                        findings.append((
+                            "S2",
+                            f"{rel}: [S2] x-okfkb-domain self-contradiction: "
+                            f"elements in both chemical_symbols and excluded_elements: {overlap}",
+                        ))
 
         # S1: non-patent target linked in both synergistic and gotchas without disambiguation
         by_target: dict[str, list[Any]] = {}

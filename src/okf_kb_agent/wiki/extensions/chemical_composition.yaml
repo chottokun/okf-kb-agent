@@ -1,0 +1,216 @@
+# Bundled chemical composition vocabulary extension for okfkb-domain.yaml.
+# All mapping keys stay ASCII to remain compatible with the dependency-free
+# OKF YAML subset parser (frontmatter.py:parse_yaml_mapping).
+version: 1
+name: chemical-composition
+description: IUPAC element symbols, alloy anchors, and Japanese/English exclusion and process polarity terms.
+
+elements:
+  # Period 1
+  - H
+  - He
+  # Period 2
+  - Li
+  - Be
+  - B
+  - C
+  - N
+  - O
+  - F
+  - Ne
+  # Period 3
+  - Na
+  - Mg
+  - Al
+  - Si
+  - P
+  - S
+  - Cl
+  - Ar
+  # Period 4
+  - K
+  - Ca
+  - Sc
+  - Ti
+  - V
+  - Cr
+  - Mn
+  - Fe
+  - Co
+  - Ni
+  - Cu
+  - Zn
+  - Ga
+  - Ge
+  - As
+  - Se
+  - Br
+  - Kr
+  # Period 5
+  - Rb
+  - Sr
+  - Y
+  - Zr
+  - Nb
+  - Mo
+  - Tc
+  - Ru
+  - Rh
+  - Pd
+  - Ag
+  - Cd
+  - In
+  - Sn
+  - Sb
+  - Te
+  - I
+  - Xe
+  # Period 6
+  - Cs
+  - Ba
+  - La
+  - Ce
+  - Pr
+  - Nd
+  - Pm
+  - Sm
+  - Eu
+  - Gd
+  - Tb
+  - Dy
+  - Ho
+  - Er
+  - Tm
+  - Yb
+  - Lu
+  - Hf
+  - Ta
+  - W
+  - Re
+  - Os
+  - Ir
+  - Pt
+  - Au
+  - Hg
+  - Tl
+  - Pb
+  - Bi
+  - Po
+  - At
+  - Rn
+  # Period 7
+  - Fr
+  - Ra
+  - Ac
+  - Th
+  - Pa
+  - U
+  - Np
+  - Pu
+  - Am
+  - Cm
+  - Bk
+  - Cf
+  - Es
+  - Fm
+  - Md
+  - "No"
+  - Lr
+  - Rf
+  - Db
+  - Sg
+  - Bh
+  - Hs
+  - Mt
+  - Ds
+  - Rg
+  - Cn
+  - Nh
+  - Fl
+  - Mc
+  - Lv
+  - Ts
+  - Og
+
+alloy_anchor_elements:
+  - Fe
+  - Co
+  - Ni
+  - Al
+  - Ti
+  - Cu
+  - Si
+  - Nb
+  - Zr
+  - Cr
+  - Mn
+  - Mo
+  - Mg
+  - Zn
+  - Nd
+  - Sm
+  - Dy
+  - Tb
+  - Pr
+  - Gd
+  - Pt
+  - Pd
+  - Au
+  - Ag
+  - Li
+  - Na
+  - Ga
+  - Ge
+  - Sn
+  - Pb
+  - Bi
+  - Ta
+  - Hf
+  - W
+  - V
+  - Y
+  - La
+  - Ce
+  - B
+  - P
+  - C
+  - N
+
+jp_element_names:
+  - name: "コバルト"
+    symbol: Co
+  - name: "ニッケル"
+    symbol: Ni
+  - name: "ニオブ"
+    symbol: Nb
+  - name: "ホウ素"
+    symbol: B
+  - name: "ケイ素"
+    symbol: Si
+  - name: "クロム"
+    symbol: Cr
+  - name: "リン"
+    symbol: P
+  - name: "鉛"
+    symbol: Pb
+  - name: "銅"
+    symbol: Cu
+  - name: "鉄"
+    symbol: Fe
+
+jp_non_element_exclusions:
+  - name: "希土類"
+    tag: rare-earth-free
+
+process_negation_patterns:
+  - "無磁場"
+  - "非磁場"
+  - "磁場なし"
+  - "無加圧"
+  - "無焼鈍"
+  - "無電解"
+  - non-magnetic-field
+  - field-free
+  - zero-field
+  - without magnetic field
+  - without annealing

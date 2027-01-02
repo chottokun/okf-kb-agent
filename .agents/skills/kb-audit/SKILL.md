@@ -31,7 +31,7 @@ trigger_conditions:
 
 1. **validate + check-evidence**：
    - `uv run okf validate <wiki> --strict-provenance --check-evidence --evidence-dir <wiki>/evidence --json`
-   - 組成・見出しスコープ整合もゲート昇格する場合は `--fail-on S1,S2` を併用する（`[S1]`: 同一非特許ターゲットが `synergistic` / `gotchas` に無説明で重複、`[S2]`: 同一ノード内 `x-okfkb-domain` の `chemical_symbols` と `excluded_elements` の自己矛盾）。
+   - 組成・見出しスコープ整合もゲート昇格する場合は `--fail-on S1,S2` を併用する（`[S1]`: 全 KB 対象、同一非特許ターゲットが `synergistic` / `gotchas` に無説明で重複、`[S2]`: `<KB_ROOT>/okfkb-domain.yaml` で `extensions.chemical_composition.enabled: true` を宣言した KB のみ有効、同一ノード内 `x-okfkb-domain` の `chemical_symbols` と `excluded_elements` の自己矛盾、`[D1]`/`[D2]`: `okfkb-domain.yaml` の設定診断）。
    - 対象 KB 自身の `--evidence-dir` を必ず明示する（呼び出し形式の詳細は `okf-design-conventions` に従う；共有キャッシュ型（§3 の証跡配置パターン B）の KB は、その共有キャッシュのパスを `--evidence-dir` に明示する）。
    - 記録値：errors / warnings、`referenced` / `missing` (`[E1]`) / `orphans` (`[E2]`) 件数、`[S1]` / `[S2]` 件数。
 2. **index --check**：

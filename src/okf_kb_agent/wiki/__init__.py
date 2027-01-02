@@ -98,7 +98,15 @@ if TYPE_CHECKING:
         evaluate_synonyms,
         load_eval_queries,
     )
-    from .validate import ValidationReport, validate_wiki
+    from .domain_config import (
+        ChemicalCompositionExtension,
+        ChemicalVocab,
+        DomainConfig,
+        DomainDiagnostic,
+        load_builtin_chemical_vocab,
+        load_domain_config,
+    )
+    from .validate import ValidationReport, validate_domain_config_file, validate_wiki
     from .verify import (
         ClassifiedTarget,
         EvidenceRecord,
@@ -115,11 +123,15 @@ if TYPE_CHECKING:
 
 _EXPORTS: dict[str, tuple[str, str]] = {
     "BackendUnavailable": (".search", "BackendUnavailable"),
+    "ChemicalCompositionExtension": (".domain_config", "ChemicalCompositionExtension"),
+    "ChemicalVocab": (".domain_config", "ChemicalVocab"),
     "ClassifiedTarget": (".verify", "ClassifiedTarget"),
     "Concept": (".model", "Concept"),
     "ContextBundle": (".context", "ContextBundle"),
     "ContextResolver": (".context", "ContextResolver"),
     "CorrectionError": (".correction", "CorrectionError"),
+    "DomainConfig": (".domain_config", "DomainConfig"),
+    "DomainDiagnostic": (".domain_config", "DomainDiagnostic"),
     "Edge": (".graph", "Edge"),
     "EffectiveRule": (".relations_rules", "EffectiveRule"),
     "EventTime": (".time_axis", "EventTime"),
@@ -179,7 +191,9 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "get_backend": (".search", "get_backend"),
     "iter_concepts": (".model", "iter_concepts"),
     "list_correction_records": (".correction", "list_correction_records"),
+    "load_builtin_chemical_vocab": (".domain_config", "load_builtin_chemical_vocab"),
     "load_concept": (".model", "load_concept"),
+    "load_domain_config": (".domain_config", "load_domain_config"),
     "load_eval_queries": (".synonyms", "load_eval_queries"),
     "load_history": (".evolution", "load_history"),
     "load_relation_rules": (".relations_rules", "load_relation_rules"),
@@ -202,6 +216,7 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "scope_of": (".model", "scope_of"),
     "search_claims": (".temporal_query", "search_claims"),
     "stale_indexes": (".index", "stale_indexes"),
+    "validate_domain_config_file": (".validate", "validate_domain_config_file"),
     "validate_meta": (".model", "validate_meta"),
     "validate_wiki": (".validate", "validate_wiki"),
     "write_concept": (".model", "write_concept"),

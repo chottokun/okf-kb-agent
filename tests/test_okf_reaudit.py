@@ -170,6 +170,24 @@ class ReauditAndGuardrailIntegrationTests(unittest.TestCase):
             }),
             encoding="utf-8",
         )
+        # Inactive without okfkb-domain.yaml
+        checker_off = CandidateChecker(self.root)
+        res_off = checker_off.check_candidates(["fe-si-b-p-cu"])
+        self.assertEqual(res_off.candidates[0].relations.guardrail_checks, [])
+        self.assertNotIn("guardrail_checks", json.dumps(res_off.to_dict()))
+
+        # Active with okfkb-domain.yaml preset
+        _write(
+            self.root,
+            "okfkb-domain.yaml",
+            (
+                "version: 1\n"
+                "extensions:\n"
+                "  chemical_composition:\n"
+                "    enabled: true\n"
+                "    preset: chemical-composition\n"
+            ),
+        )
         checker = CandidateChecker(self.root)
         res = checker.check_candidates(["fe-si-b-p-cu"])
         dumped = json.dumps(res.to_dict())
@@ -200,6 +218,29 @@ class ReauditAndGuardrailIntegrationTests(unittest.TestCase):
         db_path = self.root / ".okf" / "index.sqlite3"
         backend = SQLiteSearchBackend(self.root, db_path=db_path, auto_sync=False)
         backend.sync()
+
+        # Without okfkb-domain.yaml, distinct alloy stubs are NOT suppressed
+        raw_off = collect_unfiltered_candidates(self.root, db_path=db_path, auto_sync=False)
+        stub_merges_off = [
+            key for key, item in raw_off.items()
+            if item["candidate_kind"] == "stub_merge"
+        ]
+        self.assertTrue(
+            any("fe-si-b-nb-cu" in k and "fe-si-b-p-cu" in k for k in stub_merges_off)
+        )
+
+        # With okfkb-domain.yaml enabling chemical_composition + preset
+        _write(
+            self.root,
+            "okfkb-domain.yaml",
+            (
+                "version: 1\n"
+                "extensions:\n"
+                "  chemical_composition:\n"
+                "    enabled: true\n"
+                "    preset: chemical-composition\n"
+            ),
+        )
         raw = collect_unfiltered_candidates(self.root, db_path=db_path, auto_sync=False)
         stub_merges = [
             key for key, item in raw.items()

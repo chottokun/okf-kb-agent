@@ -633,19 +633,37 @@ class GuardrailTests(unittest.TestCase):
         self.assertEqual(res_pol.decision, "BLOCK_CONFLICT")
 
     def test_fallback_extraction_and_false_positive_rejection(self):
+        from okf_kb_agent.wiki.domain_config import load_builtin_chemical_vocab
         from okf_kb_agent.wiki.synonyms import (
+            SymbolProfile,
             check_synonym_guardrail,
             extract_symbol_profile,
             extract_symbol_profile_from_term,
         )
 
-        # General Japanese terms stay empty
+        # Without vocab, text fallback extraction stays completely disabled
         self.assertEqual(
-            extract_symbol_profile_from_term("非晶質薄帯").chemical_symbols,
+            extract_symbol_profile(
+                None,
+                title="Coフリー Fe-Si-B-Nb-Cu ナノ結晶軟磁性合金",
+                body="無磁場熱処理",
+            ),
+            SymbolProfile(),
+        )
+        self.assertEqual(
+            extract_symbol_profile_from_term("fe-si-b-nb-cu"),
+            SymbolProfile(),
+        )
+
+        vocab = load_builtin_chemical_vocab("chemical-composition")
+
+        # General Japanese terms stay empty even with vocab
+        self.assertEqual(
+            extract_symbol_profile_from_term("非晶質薄帯", vocab=vocab).chemical_symbols,
             frozenset(),
         )
         self.assertEqual(
-            extract_symbol_profile_from_term("アモルファスリボン").chemical_symbols,
+            extract_symbol_profile_from_term("アモルファスリボン", vocab=vocab).chemical_symbols,
             frozenset(),
         )
 
@@ -654,6 +672,7 @@ class GuardrailTests(unittest.TestCase):
             None,
             title="Coフリー Fe-Si-B-Nb-Cu ナノ結晶軟磁性合金",
             body="参照: EP9999999B1 https://example.com/Co-Fe `In-As-No`\n```\nAl-Ti-V\n```\n",
+            vocab=vocab,
         )
         self.assertEqual(prof.chemical_symbols, frozenset({"Fe", "Si", "B", "Nb", "Cu"}))
         self.assertEqual(prof.excluded_elements, frozenset({"Co"}))
@@ -664,27 +683,29 @@ class GuardrailTests(unittest.TestCase):
             None,
             title="In As No He OKF KV anti-pitfall co-op EP9999999B1 US1234567A",
             body="This note has no alloy formulas.",
+            vocab=vocab,
         )
         self.assertEqual(clean.chemical_symbols, frozenset())
         self.assertEqual(clean.excluded_elements, frozenset())
         self.assertFalse(clean.is_negated)
 
         # Lowercase slug composition chain
-        slug_nb = extract_symbol_profile_from_term("fe-si-b-nb-cu")
-        slug_p = extract_symbol_profile_from_term("fe-si-b-p-cu")
+        slug_nb = extract_symbol_profile_from_term("fe-si-b-nb-cu", vocab=vocab)
+        slug_p = extract_symbol_profile_from_term("fe-si-b-p-cu", vocab=vocab)
         self.assertEqual(
             check_synonym_guardrail(slug_nb, slug_p).decision,
             "SPLIT_SIBLING",
         )
 
         # Process negation polarity
-        neg = extract_symbol_profile(None, title="無磁場熱処理 Fe-Si-B")
-        pos = extract_symbol_profile(None, title="磁場中熱処理 Fe-Si-B")
+        neg = extract_symbol_profile(None, title="無磁場熱処理 Fe-Si-B", vocab=vocab)
+        pos = extract_symbol_profile(None, title="磁場中熱処理 Fe-Si-B", vocab=vocab)
         self.assertTrue(neg.is_negated)
         self.assertFalse(pos.is_negated)
         self.assertEqual(check_synonym_guardrail(neg, pos).decision, "BLOCK_CONFLICT")
 
     def test_sync_synonyms_blocks_incompatible_alloy_merge(self):
+        from okf_kb_agent.wiki.domain_config import load_builtin_chemical_vocab
         from okf_kb_agent.wiki.synonyms import check_synonym_group_guardrail
 
         # Manual group already holds Fe-Si-B-Nb-Cu and shared alias
@@ -707,6 +728,24 @@ class GuardrailTests(unittest.TestCase):
             ),
             "# Fe-Si-B-P-Cu\n",
         )
+
+        # Without okfkb-domain.yaml, the chemical guardrail aspect is inactive
+        sync_synonyms(self.root)
+        data_off = json.loads((self.root / "synonyms.json").read_text(encoding="utf-8"))
+        nb_group_off = next(g for g in data_off["groups"] if "Fe-Si-B-Nb-Cu" in g)
+        self.assertIn("Fe-Si-B-P-Cu", nb_group_off)
+
+        # Enable chemical_composition with preset vocabulary
+        (self.root / "okfkb-domain.yaml").write_text(
+            (
+                "version: 1\n"
+                "extensions:\n"
+                "  chemical_composition:\n"
+                "    enabled: true\n"
+                "    preset: chemical-composition\n"
+            ),
+            encoding="utf-8",
+        )
         sync_synonyms(self.root)
         data = json.loads((self.root / "synonyms.json").read_text(encoding="utf-8"))
         # Merged group containing Fe-Si-B-Nb-Cu MUST NOT absorb Fe-Si-B-P-Cu
@@ -714,9 +753,45 @@ class GuardrailTests(unittest.TestCase):
         self.assertNotIn("Fe-Si-B-P-Cu", nb_group)
         self.assertNotIn("fe-si-b-p-cu", nb_group)
 
-        findings = check_synonym_group_guardrail(["Fe-Si-B-Nb-Cu", "Fe-Si-B-P-Cu"])
+        # Explicit-frontmatter-only mode (fallback_extraction: false) still blocks
+        # when both concepts declare x-okfkb-domain.
+        (self.root / "okfkb-domain.yaml").write_text(
+            (
+                "version: 1\n"
+                "extensions:\n"
+                "  chemical_composition:\n"
+                "    enabled: true\n"
+                "    fallback_extraction: false\n"
+            ),
+            encoding="utf-8",
+        )
+        write(
+            self.root,
+            "concepts/fe-si-b-nb-cu.md",
+            (
+                "type: Concept\n"
+                "title: Fe-Si-B-Nb-Cu alloy\n"
+                "tags: [Fe-Si-B-Nb-Cu, nanocrystalline-core]\n"
+                "x-okfkb-domain:\n"
+                "  chemical_symbols: [Fe, Si, B, Nb, Cu]\n"
+            ),
+            "# Fe-Si-B-Nb-Cu\n",
+        )
+        sync_synonyms(self.root)
+        data_explicit = json.loads((self.root / "synonyms.json").read_text(encoding="utf-8"))
+        nb_group_exp = next(g for g in data_explicit["groups"] if "Fe-Si-B-Nb-Cu" in g)
+        self.assertNotIn("Fe-Si-B-P-Cu", nb_group_exp)
+
+        vocab = load_builtin_chemical_vocab("chemical-composition")
+        findings = check_synonym_group_guardrail(
+            ["Fe-Si-B-Nb-Cu", "Fe-Si-B-P-Cu"], vocab=vocab
+        )
         self.assertEqual(len(findings), 1)
         self.assertEqual(findings[0]["decision"], "SPLIT_SIBLING")
+        self.assertEqual(
+            check_synonym_group_guardrail(["Fe-Si-B-Nb-Cu", "Fe-Si-B-P-Cu"]),
+            [],
+        )
 
 
 if __name__ == "__main__":

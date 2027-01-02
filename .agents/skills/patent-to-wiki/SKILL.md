@@ -126,6 +126,7 @@ H2 headings and canonical scopes (`taxonomy` / `workflow` / `synergistic` / `got
   - `excluded_elements`: explicitly excluded element symbols (e.g. `["Co"]`)
   - `is_negated`: boolean strictly for **process/property polarity negation** (e.g. field-free annealing), never derived from `excluded_elements`
   - `quantitative_specs`: list of `{metric, condition}` mappings (e.g. `>= 1.2 T`, `500-550 C`)
+- Chemical composition guardrail checks and `[S2]` are **opt-in per KB**: declare `extensions.chemical_composition.enabled: true` in `<KB_ROOT>/okfkb-domain.yaml` (with `preset: chemical-composition`, a relative `vocab_file`, and/or inline vocabulary keys; set `fallback_extraction: false` to rely strictly on explicit `x-okfkb-domain` frontmatter). Without this declaration, the aspect stays inactive and frontmatter is preserved non-destructively.
 
 ## Non-negotiables
 

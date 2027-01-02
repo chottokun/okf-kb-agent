@@ -20,7 +20,6 @@ from typing import Any, Iterable
 
 from .._common import _atomic_write
 from ._guardrail import (
-    IUPAC_ELEMENTS,
     GuardrailDecision,
     GuardrailResult,
     SymbolProfile,
@@ -29,15 +28,16 @@ from ._guardrail import (
     extract_symbol_profile_from_concept,
     extract_symbol_profile_from_term,
 )
+from .domain_config import ChemicalVocab, load_domain_config
 from .model import Concept, iter_concepts, load_concept
 from .search import SearchHit, pattern_for
 
 __all__ = [
+    "ChemicalVocab",
     "DEFAULT_EXCLUDE_TAGS",
     "ExpandedSearchBackend",
     "GuardrailDecision",
     "GuardrailResult",
-    "IUPAC_ELEMENTS",
     "SymbolProfile",
     "SynonymIndex",
     "check_synonym_group_guardrail",
@@ -566,26 +566,29 @@ def _load_existing_exclude_tags(synonyms_path: Path) -> list[str] | None:
 def _profile_for_term(
     term: str,
     profiles: Mapping[str, SymbolProfile] | None = None,
+    *,
+    vocab: ChemicalVocab | None = None,
 ) -> SymbolProfile:
     if profiles is not None:
         prof = profiles.get(term.strip().casefold())
         if prof is not None:
             return prof
-    return extract_symbol_profile_from_term(term)
+    return extract_symbol_profile_from_term(term, vocab=vocab)
 
 
 def check_synonym_group_guardrail(
     group: Sequence[str],
     *,
     profiles: Mapping[str, SymbolProfile] | None = None,
+    vocab: ChemicalVocab | None = None,
 ) -> list[dict[str, Any]]:
     """Return non-ALLOW_MERGE guardrail findings across pairs in ``group``."""
     findings: list[dict[str, Any]] = []
     terms = [t for t in group if isinstance(t, str) and t.strip()]
     for i, term_a in enumerate(terms):
-        prof_a = _profile_for_term(term_a, profiles)
+        prof_a = _profile_for_term(term_a, profiles, vocab=vocab)
         for term_b in terms[i + 1 :]:
-            prof_b = _profile_for_term(term_b, profiles)
+            prof_b = _profile_for_term(term_b, profiles, vocab=vocab)
             res = check_synonym_guardrail(prof_a, prof_b)
             if res.decision != "ALLOW_MERGE":
                 findings.append({
@@ -598,14 +601,18 @@ def check_synonym_group_guardrail(
     return findings
 
 
-def _build_concept_symbol_profiles(root: Path) -> dict[str, SymbolProfile]:
+def _build_concept_symbol_profiles(
+    root: Path,
+    *,
+    vocab: ChemicalVocab | None = None,
+) -> dict[str, SymbolProfile]:
     """Map unambiguous concept slugs and tags to their ``SymbolProfile``."""
     concepts = _target_concepts_for_synonyms(root)
     slug_profiles: dict[str, SymbolProfile] = {}
     tag_owners: dict[str, list[SymbolProfile]] = defaultdict(list)
 
     for concept in concepts:
-        prof = extract_symbol_profile_from_concept(concept)
+        prof = extract_symbol_profile_from_concept(concept, vocab=vocab)
         slug_cf = concept.path.stem.strip().casefold()
         if slug_cf:
             slug_profiles[slug_cf] = prof
@@ -630,6 +637,8 @@ def _merge_manual_and_generated_groups(
     generated_groups: list[list[str]],
     *,
     profiles: Mapping[str, SymbolProfile] | None = None,
+    vocab: ChemicalVocab | None = None,
+    guardrail_enabled: bool = True,
     blocked_out: list[dict[str, Any]] | None = None,
 ) -> list[list[str]]:
     merged: list[list[str]] = [list(g) for g in manual_groups]
@@ -654,27 +663,28 @@ def _merge_manual_and_generated_groups(
             for term in gen_group:
                 cf = term.casefold()
                 if cf not in term_to_group_idx:
-                    cand_prof = _profile_for_term(term, profiles)
-                    conflict = None
-                    for existing_term in merged[target_idx]:
-                        res = check_synonym_guardrail(
-                            _profile_for_term(existing_term, profiles),
-                            cand_prof,
-                        )
-                        if res.decision != "ALLOW_MERGE":
-                            conflict = (existing_term, res)
-                            break
-                    if conflict is not None:
-                        if blocked_out is not None:
-                            existing_term, res = conflict
-                            blocked_out.append({
-                                "existing_term": existing_term,
-                                "candidate_term": term,
-                                "decision": res.decision,
-                                "reason": res.reason,
-                                "details": res.details,
-                            })
-                        continue
+                    if guardrail_enabled:
+                        cand_prof = _profile_for_term(term, profiles, vocab=vocab)
+                        conflict = None
+                        for existing_term in merged[target_idx]:
+                            res = check_synonym_guardrail(
+                                _profile_for_term(existing_term, profiles, vocab=vocab),
+                                cand_prof,
+                            )
+                            if res.decision != "ALLOW_MERGE":
+                                conflict = (existing_term, res)
+                                break
+                        if conflict is not None:
+                            if blocked_out is not None:
+                                existing_term, res = conflict
+                                blocked_out.append({
+                                    "existing_term": existing_term,
+                                    "candidate_term": term,
+                                    "decision": res.decision,
+                                    "reason": res.reason,
+                                    "details": res.details,
+                                })
+                            continue
                     merged[target_idx].append(term)
                     term_to_group_idx[cf] = target_idx
         else:
@@ -715,10 +725,23 @@ def plan_synonyms_sync(
     generated_groups = extract_concept_synonym_groups(
         root_path, exclude_tags=effective_exclude
     )
-    profiles = _build_concept_symbol_profiles(root_path)
-    groups = _merge_manual_and_generated_groups(
-        manual_groups, generated_groups, profiles=profiles
-    )
+    domain_cfg = load_domain_config(root_path)
+    if domain_cfg.chemical_guardrail_enabled:
+        vocab = domain_cfg.chemical_vocab
+        profiles = _build_concept_symbol_profiles(root_path, vocab=vocab)
+        groups = _merge_manual_and_generated_groups(
+            manual_groups,
+            generated_groups,
+            profiles=profiles,
+            vocab=vocab,
+            guardrail_enabled=True,
+        )
+    else:
+        groups = _merge_manual_and_generated_groups(
+            manual_groups,
+            generated_groups,
+            guardrail_enabled=False,
+        )
     payload: dict[str, Any] = {
         "groups": groups,
         "generated_groups": generated_groups,

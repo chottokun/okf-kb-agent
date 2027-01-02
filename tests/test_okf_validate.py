@@ -1903,6 +1903,18 @@ class DomainAndScopeValidationTests(unittest.TestCase):
                 "# Bad\n",
             ),
         )
+        # Without okfkb-domain.yaml, [S2] must NOT fire even with fail_on="S2"
+        rep_off = validate_wiki(self.root, fail_on="S2")
+        self.assertTrue(rep_off.ok, rep_off.errors)
+        self.assertFalse(any("[S2]" in w for w in rep_off.warnings))
+        self.assertFalse(any("[S2]" in e for e in rep_off.errors))
+
+        # Enable chemical_composition in okfkb-domain.yaml -> [S2] fires
+        write(
+            self.root,
+            "okfkb-domain.yaml",
+            "version: 1\nextensions:\n  chemical_composition:\n    enabled: true\n",
+        )
         rep = validate_wiki(self.root)
         self.assertTrue(rep.ok)
         self.assertTrue(any("[S2]" in w and "Co" in w for w in rep.warnings))
@@ -1911,6 +1923,16 @@ class DomainAndScopeValidationTests(unittest.TestCase):
         self.assertFalse(rep_err.ok)
         self.assertTrue(any("[S2]" in e for e in rep_err.errors))
 
+        # Broken okfkb-domain.yaml emits [D1] error and fail-closed suppresses [S2]
+        write(self.root, "okfkb-domain.yaml", "version: [\n")
+        rep_broken = validate_wiki(self.root, fail_on="S2")
+        self.assertFalse(rep_broken.ok)
+        self.assertTrue(any("[D1]" in e for e in rep_broken.errors))
+        self.assertFalse(any("[S2]" in e for e in rep_broken.errors))
+        self.assertFalse(any("[S2]" in w for w in rep_broken.warnings))
+
+        # Frontmatter schema checks still run regardless of okfkb-domain.yaml
+        (self.root / "okfkb-domain.yaml").unlink()
         write(
             self.root,
             "concepts/bad_schema.md",
