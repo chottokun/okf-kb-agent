@@ -112,6 +112,21 @@ uv run okf stats <wiki> --json
 - `pattern: C`: consider the optional embedding adapter; do not enable it
   unless an embedder is configured and evaluated
 
+### 6. H2 scope separation and `x-okfkb-domain` metadata
+
+When authoring or updating Concept notes from patent disclosures, keep existing
+H2 headings and canonical scopes (`taxonomy` / `workflow` / `synergistic` / `gotchas`):
+
+- Record **working examples and positive synergies** under `## Synergistic Combinations` (`synergistic`).
+- Record **comparative examples, failures, constraints, and trade-offs** under `## Gotchas / Anti-Pitfalls` (`gotchas`).
+- Do **not** link the same non-patent concept under both `synergistic` and `gotchas` without an explicit `#fragment` or disambiguation context (checked by `okf validate --fail-on S1`). Patent notes (`patents/*.md`) are exempt because a single disclosure may contain both working and comparative examples.
+- Store deterministic domain metadata under `x-okfkb-domain` in YAML frontmatter (unified `x-okfkb-*` namespace):
+  - `category`: domain node category (e.g. `Material`)
+  - `chemical_symbols`: required element symbols (e.g. `["Fe", "Si", "B", "Nb", "Cu"]`)
+  - `excluded_elements`: explicitly excluded element symbols (e.g. `["Co"]`)
+  - `is_negated`: boolean strictly for **process/property polarity negation** (e.g. field-free annealing), never derived from `excluded_elements`
+  - `quantitative_specs`: list of `{metric, condition}` mappings (e.g. `>= 1.2 T`, `500-550 C`)
+
 ## Non-negotiables
 
 - Do not fabricate claims. If OPS/EPS both fail, write “claims unavailable” and

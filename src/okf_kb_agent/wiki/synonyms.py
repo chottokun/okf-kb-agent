@@ -13,22 +13,42 @@ from __future__ import annotations
 import json
 import re
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
 from .._common import _atomic_write
+from ._guardrail import (
+    IUPAC_ELEMENTS,
+    GuardrailDecision,
+    GuardrailResult,
+    SymbolProfile,
+    check_synonym_guardrail,
+    extract_symbol_profile,
+    extract_symbol_profile_from_concept,
+    extract_symbol_profile_from_term,
+)
 from .model import Concept, iter_concepts, load_concept
 from .search import SearchHit, pattern_for
 
 __all__ = [
     "DEFAULT_EXCLUDE_TAGS",
     "ExpandedSearchBackend",
+    "GuardrailDecision",
+    "GuardrailResult",
+    "IUPAC_ELEMENTS",
+    "SymbolProfile",
     "SynonymIndex",
+    "check_synonym_group_guardrail",
+    "check_synonym_guardrail",
     "classify_tag_provenance",
     "classify_tag_tier",
     "evaluate_synonyms",
     "extract_concept_synonym_groups",
+    "extract_symbol_profile",
+    "extract_symbol_profile_from_concept",
+    "extract_symbol_profile_from_term",
     "inventory_wiki_tags",
     "load_eval_queries",
     "pattern_reason",
@@ -543,9 +563,74 @@ def _load_existing_exclude_tags(synonyms_path: Path) -> list[str] | None:
         return _normalize_exclude_tags(data.get("exclude_tags"))
     return None
 
+def _profile_for_term(
+    term: str,
+    profiles: Mapping[str, SymbolProfile] | None = None,
+) -> SymbolProfile:
+    if profiles is not None:
+        prof = profiles.get(term.strip().casefold())
+        if prof is not None:
+            return prof
+    return extract_symbol_profile_from_term(term)
+
+
+def check_synonym_group_guardrail(
+    group: Sequence[str],
+    *,
+    profiles: Mapping[str, SymbolProfile] | None = None,
+) -> list[dict[str, Any]]:
+    """Return non-ALLOW_MERGE guardrail findings across pairs in ``group``."""
+    findings: list[dict[str, Any]] = []
+    terms = [t for t in group if isinstance(t, str) and t.strip()]
+    for i, term_a in enumerate(terms):
+        prof_a = _profile_for_term(term_a, profiles)
+        for term_b in terms[i + 1 :]:
+            prof_b = _profile_for_term(term_b, profiles)
+            res = check_synonym_guardrail(prof_a, prof_b)
+            if res.decision != "ALLOW_MERGE":
+                findings.append({
+                    "term_a": term_a,
+                    "term_b": term_b,
+                    "decision": res.decision,
+                    "reason": res.reason,
+                    "details": res.details,
+                })
+    return findings
+
+
+def _build_concept_symbol_profiles(root: Path) -> dict[str, SymbolProfile]:
+    """Map unambiguous concept slugs and tags to their ``SymbolProfile``."""
+    concepts = _target_concepts_for_synonyms(root)
+    slug_profiles: dict[str, SymbolProfile] = {}
+    tag_owners: dict[str, list[SymbolProfile]] = defaultdict(list)
+
+    for concept in concepts:
+        prof = extract_symbol_profile_from_concept(concept)
+        slug_cf = concept.path.stem.strip().casefold()
+        if slug_cf:
+            slug_profiles[slug_cf] = prof
+        for raw_tag in concept.tags:
+            if isinstance(raw_tag, str) and raw_tag.strip():
+                tag_cf = " ".join(raw_tag.split()).casefold()
+                if tag_cf:
+                    tag_owners[tag_cf].append(prof)
+
+    profiles: dict[str, SymbolProfile] = dict(slug_profiles)
+    for tag_cf, owner_profs in tag_owners.items():
+        if tag_cf in profiles:
+            continue
+        first = owner_profs[0]
+        if all(p == first for p in owner_profs[1:]):
+            profiles[tag_cf] = first
+    return profiles
+
+
 def _merge_manual_and_generated_groups(
     manual_groups: list[list[str]],
     generated_groups: list[list[str]],
+    *,
+    profiles: Mapping[str, SymbolProfile] | None = None,
+    blocked_out: list[dict[str, Any]] | None = None,
 ) -> list[list[str]]:
     merged: list[list[str]] = [list(g) for g in manual_groups]
     term_to_group_idx: dict[str, int] = {}
@@ -569,6 +654,27 @@ def _merge_manual_and_generated_groups(
             for term in gen_group:
                 cf = term.casefold()
                 if cf not in term_to_group_idx:
+                    cand_prof = _profile_for_term(term, profiles)
+                    conflict = None
+                    for existing_term in merged[target_idx]:
+                        res = check_synonym_guardrail(
+                            _profile_for_term(existing_term, profiles),
+                            cand_prof,
+                        )
+                        if res.decision != "ALLOW_MERGE":
+                            conflict = (existing_term, res)
+                            break
+                    if conflict is not None:
+                        if blocked_out is not None:
+                            existing_term, res = conflict
+                            blocked_out.append({
+                                "existing_term": existing_term,
+                                "candidate_term": term,
+                                "decision": res.decision,
+                                "reason": res.reason,
+                                "details": res.details,
+                            })
+                        continue
                     merged[target_idx].append(term)
                     term_to_group_idx[cf] = target_idx
         else:
@@ -609,8 +715,9 @@ def plan_synonyms_sync(
     generated_groups = extract_concept_synonym_groups(
         root_path, exclude_tags=effective_exclude
     )
+    profiles = _build_concept_symbol_profiles(root_path)
     groups = _merge_manual_and_generated_groups(
-        manual_groups, generated_groups
+        manual_groups, generated_groups, profiles=profiles
     )
     payload: dict[str, Any] = {
         "groups": groups,

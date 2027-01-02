@@ -65,6 +65,7 @@ STRUCTURAL_FRONTMATTER_KEYS: frozenset[str] = frozenset({
     "generated",
     "relations",
     "event_at",
+    "x-okfkb-domain",
     "x-okfkb-revisions",
     "okf_version",
 })
@@ -631,6 +632,8 @@ def apply_correction(
     maint_db: str | Path | None = None,
     commit: bool = False,
     actor: str = "operator",
+    propagate_reaudit: bool = False,
+    reaudit_hops: int = 1,
 ) -> dict[str, Any]:
     """Validate and optionally apply one or more exact-match corrections."""
     root = Path(wiki_root)
@@ -680,6 +683,7 @@ def apply_correction(
         commit_status: str,
         commit_sha: str | None,
         commit_errors: list[str] | None = None,
+        reaudit_flagged: list[str] | None = None,
     ) -> dict[str, Any]:
         patch_sha = _sha256_text(patch_diff)
         record_id = _make_record_id(
@@ -714,7 +718,7 @@ def apply_correction(
         }
         if commit_errors:
             commit_info["errors"] = commit_errors
-        return {
+        payload: dict[str, Any] = {
             "record_id": record_id,
             "status": status,
             "applied": applied,
@@ -735,6 +739,9 @@ def apply_correction(
             "commit": commit_info,
             "diff": patch_diff,
         }
+        if reaudit_flagged is not None:
+            payload["reaudit_flagged"] = reaudit_flagged
+        return payload
 
     # [2] Exact-match uniqueness check across all targets
     file_edits: list[_FileEdit] = []
@@ -965,6 +972,20 @@ def apply_correction(
             commit_sha=None,
         )
 
+    # [6b] Optional needs_reaudit propagation to dependent child notes
+    reaudit_flagged: list[str] | None = None
+    if propagate_reaudit:
+        from .stamp import propagate_needs_reaudit
+
+        prop_result = propagate_needs_reaudit(
+            root,
+            target_files,
+            reason=f"correction:{reason_clean}",
+            at=created_at,
+            hops=reaudit_hops,
+        )
+        reaudit_flagged = list(prop_result["flagged"])
+
     # [7] Derived SQLite sync (only when target DB already exists)
     db_rebuilt = False
     if not no_rebuild_db:
@@ -1001,6 +1022,7 @@ def apply_correction(
         commit_status=commit_status,
         commit_sha=commit_sha,
         commit_errors=commit_errors or None,
+        reaudit_flagged=reaudit_flagged,
     )
 
 

@@ -32,6 +32,7 @@ _KEY_ORDER = (
     "tags", "timestamp", "event_at", "scope", "publication", "basis",
     "generated", "sources", "relations", "verified", "verified_at",
     "x-okfkb-verified-at", "x-okfkb-revisions",
+    "x-okfkb-domain", "x-okfkb-needs-reaudit",
 )
 
 _NESTED_KEY_ORDER = (
@@ -40,6 +41,9 @@ _NESTED_KEY_ORDER = (
     "x-okfkb-kind", "x-okfkb-issued", "x-okfkb-retrieved",
     "x-okfkb-via", "x-okfkb-snapshot", "x-okfkb-genre", "x-okfkb-raw",
     "by", "at",
+    "category", "chemical_symbols", "excluded_elements", "is_negated",
+    "negated_conditions", "quantitative_specs", "metric", "condition",
+    "parent", "reason",
 )
 
 
