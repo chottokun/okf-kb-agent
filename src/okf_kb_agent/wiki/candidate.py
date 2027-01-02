@@ -12,6 +12,13 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .._common import _safe_name
+from ._guardrail import (
+    SymbolProfile,
+    check_synonym_guardrail,
+    extract_symbol_profile_from_concept,
+    extract_symbol_profile_from_term,
+)
+from .domain_config import load_domain_config
 from .model import load_concept
 from .synonyms import (
     _load_existing_exclude_tags,
@@ -51,13 +58,17 @@ class CandidateRelations:
     name_occupied: dict[str, str] | None = None
     synonyms: list[dict[str, Any]] = field(default_factory=list)
     tag_on: list[dict[str, Any]] = field(default_factory=list)
+    guardrail_checks: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "name_occupied": self.name_occupied,
             "synonyms": self.synonyms,
             "tag_on": self.tag_on,
         }
+        if self.guardrail_checks:
+            payload["guardrail_checks"] = list(self.guardrail_checks)
+        return payload
 
 
 @dataclass
@@ -103,8 +114,13 @@ class CandidateChecker:
         self.concepts_dir = self.wiki_root / "concepts"
         self.synonyms_path = self.wiki_root / "synonyms.json"
 
+        self._domain_config = load_domain_config(self.wiki_root)
+        self._guardrail_enabled = self._domain_config.chemical_guardrail_enabled
+        self._chemical_vocab = self._domain_config.chemical_vocab
+
         # Load existing concept notes
         self._concepts: list[tuple[str, Path, list[str]]] = []
+        self._concept_profiles: dict[str, SymbolProfile] = {}
         self._concept_slug_by_norm: dict[str, str] = {}
         self._unparsed_concept_files: list[str] = []
         if self.concepts_dir.exists():
@@ -118,8 +134,16 @@ class CandidateChecker:
                 try:
                     concept = load_concept(p, self.wiki_root)
                     self._concepts.append((stem, p, list(concept.tags)))
+                    if self._guardrail_enabled:
+                        self._concept_profiles[stem] = extract_symbol_profile_from_concept(
+                            concept, vocab=self._chemical_vocab
+                        )
                 except Exception:
                     self._concepts.append((stem, p, []))
+                    if self._guardrail_enabled:
+                        self._concept_profiles[stem] = extract_symbol_profile_from_term(
+                            stem, vocab=self._chemical_vocab
+                        )
                     self._unparsed_concept_files.append(str(p.relative_to(self.wiki_root)))
 
         # Load synonyms
@@ -247,11 +271,24 @@ class CandidateChecker:
         *,
         established_or_niche: str | None = None,
         verbatim_check: dict[str, Any] | None = None,
+        profile: SymbolProfile | None = None,
     ) -> CandidateCheckItem:
         """Check a single candidate slug and return its relations and evidence."""
         relations = CandidateRelations()
         norm_slug = slug.strip().casefold()
         norm_slug_spaced = norm_slug.replace("-", " ")
+        guardrail_enabled = self._guardrail_enabled
+        chem_vocab = self._chemical_vocab
+        cand_profile = (
+            (
+                profile
+                if profile is not None
+                else extract_symbol_profile_from_term(slug, vocab=chem_vocab)
+            )
+            if guardrail_enabled
+            else None
+        )
+        guardrail_targets: list[tuple[str, SymbolProfile]] = []
 
         # 1. Name occupied
         candidate_file = self.concepts_dir / f"{slug}.md"
@@ -260,6 +297,8 @@ class CandidateChecker:
                 "matched_name": slug,
                 "file": str(candidate_file.relative_to(self.wiki_root)),
             }
+            if guardrail_enabled and slug in self._concept_profiles:
+                guardrail_targets.append((slug, self._concept_profiles[slug]))
         else:
             for c_slug, c_path, _ in self._concepts:
                 if c_slug.casefold() == norm_slug:
@@ -267,6 +306,8 @@ class CandidateChecker:
                         "matched_name": c_slug,
                         "file": str(c_path.relative_to(self.wiki_root)),
                     }
+                    if guardrail_enabled and c_slug in self._concept_profiles:
+                        guardrail_targets.append((c_slug, self._concept_profiles[c_slug]))
                     break
 
         # 2. Synonym relations
@@ -282,6 +323,16 @@ class CandidateChecker:
                         "group": list(group),
                         "owner": None,
                     })
+                    if guardrail_enabled:
+                        for other in group:
+                            if other.strip().casefold() != t_norm:
+                                other_prof = self._concept_profiles.get(
+                                    other,
+                                    extract_symbol_profile_from_term(
+                                        other, vocab=chem_vocab
+                                    ),
+                                )
+                                guardrail_targets.append((other, other_prof))
                     break
 
         # 2b. generated groups
@@ -298,6 +349,8 @@ class CandidateChecker:
                         "owner": owner,
                         "owner_resolved": owner_resolved,
                     })
+                    if guardrail_enabled and owner and owner in self._concept_profiles:
+                        guardrail_targets.append((owner, self._concept_profiles[owner]))
                     break
 
         # 3. Tag relations
@@ -322,6 +375,24 @@ class CandidateChecker:
                         "file": str(c_path.relative_to(self.wiki_root)),
                         "provenance": provenance,
                     })
+                    if guardrail_enabled and c_slug in self._concept_profiles:
+                        guardrail_targets.append((c_slug, self._concept_profiles[c_slug]))
+
+        # 4. Symbolic guardrail checks against matched existing targets (KB opt-in)
+        if guardrail_enabled and cand_profile is not None:
+            seen_checks: set[tuple[str, str]] = set()
+            for target_label, target_prof in guardrail_targets:
+                res = check_synonym_guardrail(cand_profile, target_prof)
+                if res.decision != "ALLOW_MERGE":
+                    key = (target_label, res.decision)
+                    if key not in seen_checks:
+                        seen_checks.add(key)
+                        relations.guardrail_checks.append({
+                            "target": target_label,
+                            "decision": res.decision,
+                            "reason": res.reason,
+                            "details": res.details,
+                        })
 
         return CandidateCheckItem(
             slug=slug,

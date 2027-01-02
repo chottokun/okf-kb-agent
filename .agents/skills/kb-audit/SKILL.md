@@ -31,8 +31,9 @@ trigger_conditions:
 
 1. **validate + check-evidence**：
    - `uv run okf validate <wiki> --strict-provenance --check-evidence --evidence-dir <wiki>/evidence --json`
+   - 組成・見出しスコープ整合もゲート昇格する場合は `--fail-on S1,S2` を併用する（`[S1]`: 全 KB 対象、同一非特許ターゲットが `synergistic` / `gotchas` に無説明で重複、`[S2]`: `<KB_ROOT>/okfkb-domain.yaml` で `extensions.chemical_composition.enabled: true` を宣言した KB のみ有効、同一ノード内 `x-okfkb-domain` の `chemical_symbols` と `excluded_elements` の自己矛盾、`[D1]`/`[D2]`: `okfkb-domain.yaml` の設定診断）。
    - 対象 KB 自身の `--evidence-dir` を必ず明示する（呼び出し形式の詳細は `okf-design-conventions` に従う；共有キャッシュ型（§3 の証跡配置パターン B）の KB は、その共有キャッシュのパスを `--evidence-dir` に明示する）。
-   - 記録値：errors / warnings、`referenced` / `missing` (`[E1]`) / `orphans` (`[E2]`) 件数。
+   - 記録値：errors / warnings、`referenced` / `missing` (`[E1]`) / `orphans` (`[E2]`) 件数、`[S1]` / `[S2]` 件数。
 2. **index --check**：
    - `uv run okf index <wiki> --check --json`
    - 記録値：`ok`、stale 件数。
@@ -42,6 +43,9 @@ trigger_conditions:
 4. **検索 eval**（クエリ集合がある KB のみ）：
    - `uv run okf eval-synonyms <wiki> --json`
    - 記録値：failure_rate・improved / regressed 件数。
+5. **再監査フラグ（`x-okfkb-needs-reaudit`）の解消**：
+   - 親ノードの訂正・更新時に `okf correct --propagate-reaudit` または `okf propagate-reaudit` で子ノードへ付与された `x-okfkb-needs-reaudit` を確認する。
+   - 更新された親ノードに対して子ノードの主張を再照合し、問題なければ `okf stamp-verified --by <actor>` で `verified` イベントを追記したうえで `okf clear-reaudit <wiki> <child.md>` を実行する。
 
 **MCP 経由の等価実行**（シェルを持たない監査者向け）：ゲート 1 は `okf_validate`（`check_evidence` / `evidence_dir` / `strict_provenance` オプションが CLI と同じ意味）、ゲート 3 は `okf_links` で等価に実行できる。候補の事前検査は `okf_candidate_check`。抜き取り照合のサンプリング（§4）は `okf_claims`（`sample` / `seed` / `notes`）で MCP でも等価に実行できる。ゲート 2（index --check）とゲート 4（eval-synonyms）は MCP 未露出であり、MCP のみの監査では未実施として §5 の未確認の範囲に記す（昇格時にハーネス側プロモータと CLI 側で再実行される）。
 

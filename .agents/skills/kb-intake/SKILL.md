@@ -66,7 +66,11 @@ KB 自身の状態から欠けの事実を列挙する。
 ## 4. Intake ゲートの手順
 
 1. **受け付け**：proposal を inbox に置く（ルートを問わず同じ置き場・同じ書式）。
-2. **事実確認**：`okf_candidate_check` で slug の占有、同義語グループへの所属、タグ来歴を確認する。`candidates` と `proposal` を併用した場合、proposal は inputs の状態記録にのみ使われ verbatim 照合は走らない。verbatim 照合は、解析可能な形式で書かれた proposal を単独で渡したとき（check_proposal）に実行される。結果は事実として proposal に添える。
+2. **事実確認**：`okf_candidate_check` で slug の占有、同義語グループへの所属、タグ来歴、および記号ガードレール判定（`guardrail_checks`：`<KB_ROOT>/okfkb-domain.yaml` で `extensions.chemical_composition.enabled: true` を宣言した KB のみ有効）を確認する。`candidates` と `proposal` を併用した場合、proposal は inputs の状態記録にのみ使われ verbatim 照合は走らない。verbatim 照合は、解析可能な形式で書かれた proposal を単独で渡したとき（check_proposal）に実行される。結果は事実として proposal に添える。
+   - **`ALLOW_MERGE`**：記号的矛盾なし（一般専門用語の表記揺れ等）。通常どおり統合・同義語登録を検討できる。
+   - **`SPLIT_CHILD`**：包含関係（例: `Fe-Si-B` と `Fe-Si-B-Nb-Cu`、または無制約と `Co-free`）。既存ノードへ統合せず、上位親概念への相対リンクを持つ子ノードとして新規作成する。
+   - **`SPLIT_SIBLING`**：異なる組成系・排他制約（例: `Fe-Si-B-Nb-Cu` と `Fe-Si-B-P-Cu`）。マージせず、共通親概念の下の兄弟ノードとして作成する。
+   - **`BLOCK_CONFLICT`**：必須元素と除外元素の衝突、またはプロセス／条件の肯定・否定極性反転（`is_negated`）。統合を中止し、矛盾内容を添えて選定者・人間レビューへエスカレーションする。
 3. **選定**：提案者以外の選定者が採否を決め、採用分に優先順位をつける。優先順位はこの層でのみつける（道具の出力順や件数を順位として流用しない）。
 4. **キュー投入**：採用分を構築ユニット化して queue へ渡す（変換と queue の管理はハーネス層。ユニットには対象 KB、`kind`（new / enrichment）、出典識別子を持たせる）。候補レコードおよびそこから構築されるノートは、最初から OKF v0.3 のエントリ形式 `sources`（`id`, `resource`, 任意の `title`, `x-okfkb-*`）と `generated: {by, at}`、および正規化済みタグ（`strand/<name>` 等）を使用する。
 5. **不採用の記録**：不採用分も理由とともに inbox に残す。再提案は新しい事実が付いた場合のみ。

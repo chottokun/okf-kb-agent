@@ -1829,5 +1829,129 @@ class StrictYamlAndIndexLinkTests(unittest.TestCase):
         self.assertIn("BADRULE", err.getvalue())
 
 
+class DomainAndScopeValidationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        write(self.root, "index.md", "---\nokf_version: '0.3'\n---\n# Index\n")
+
+    def test_s1_cross_scope_conflict_and_exemptions(self):
+        write(self.root, "concepts/target.md", node("type: Concept\n", "# Target\n"))
+        write(self.root, "patents/EP9999999B1.md", node("type: Patent\n", "# EP9999999B1\n"))
+        write(
+            self.root,
+            "concepts/src.md",
+            node(
+                "type: Concept\n",
+                (
+                    "# Source\n\n"
+                    "## Synergistic Combinations\n"
+                    "[target](target.md)\n"
+                    "[ep](../patents/EP9999999B1.md)\n\n"
+                    "## Gotchas & Trade-offs\n"
+                    "[target](target.md)\n"
+                    "[ep](../patents/EP9999999B1.md)\n"
+                ),
+            ),
+        )
+        # Warning by default
+        rep = validate_wiki(self.root)
+        self.assertTrue(rep.ok)
+        s1_warns = [w for w in rep.warnings if "[S1]" in w]
+        self.assertEqual(len(s1_warns), 1)
+        self.assertIn("concepts/target.md", s1_warns[0])
+        # Patent note is exempt
+        self.assertFalse(any("EP9999999B1.md" in w for w in s1_warns))
+
+        # Promoted to error via --fail-on S1
+        rep_err = validate_wiki(self.root, fail_on="S1")
+        self.assertFalse(rep_err.ok)
+        self.assertTrue(any("[S1]" in e for e in rep_err.errors))
+
+        # Disambiguated with #fragment suppresses S1
+        write(
+            self.root,
+            "concepts/src.md",
+            node(
+                "type: Concept\n",
+                (
+                    "# Source\n\n"
+                    "## Synergistic Combinations\n"
+                    "[target positive](target.md#working-example)\n\n"
+                    "## Gotchas / Anti-Pitfalls\n"
+                    "[target limit](target.md#comparative-limit)\n"
+                ),
+            ),
+        )
+        rep_ok = validate_wiki(self.root, fail_on="S1")
+        self.assertTrue(rep_ok.ok, rep_ok.errors)
+        self.assertFalse(any("[S1]" in w for w in rep_ok.warnings))
+
+    def test_s2_self_contradiction_and_domain_schema_error(self):
+        write(
+            self.root,
+            "concepts/bad_s2.md",
+            node(
+                (
+                    "type: Concept\n"
+                    "x-okfkb-domain:\n"
+                    "  category: Material\n"
+                    "  chemical_symbols: [Fe, Co, B]\n"
+                    "  excluded_elements: [Co]\n"
+                ),
+                "# Bad\n",
+            ),
+        )
+        # Without okfkb-domain.yaml, [S2] must NOT fire even with fail_on="S2"
+        rep_off = validate_wiki(self.root, fail_on="S2")
+        self.assertTrue(rep_off.ok, rep_off.errors)
+        self.assertFalse(any("[S2]" in w for w in rep_off.warnings))
+        self.assertFalse(any("[S2]" in e for e in rep_off.errors))
+
+        # Enable chemical_composition in okfkb-domain.yaml -> [S2] fires
+        write(
+            self.root,
+            "okfkb-domain.yaml",
+            "version: 1\nextensions:\n  chemical_composition:\n    enabled: true\n",
+        )
+        rep = validate_wiki(self.root)
+        self.assertTrue(rep.ok)
+        self.assertTrue(any("[S2]" in w and "Co" in w for w in rep.warnings))
+
+        rep_err = validate_wiki(self.root, fail_on="S2")
+        self.assertFalse(rep_err.ok)
+        self.assertTrue(any("[S2]" in e for e in rep_err.errors))
+
+        # Broken okfkb-domain.yaml emits [D1] error and fail-closed suppresses [S2]
+        write(self.root, "okfkb-domain.yaml", "version: [\n")
+        rep_broken = validate_wiki(self.root, fail_on="S2")
+        self.assertFalse(rep_broken.ok)
+        self.assertTrue(any("[D1]" in e for e in rep_broken.errors))
+        self.assertFalse(any("[S2]" in e for e in rep_broken.errors))
+        self.assertFalse(any("[S2]" in w for w in rep_broken.warnings))
+
+        # Frontmatter schema checks still run regardless of okfkb-domain.yaml
+        (self.root / "okfkb-domain.yaml").unlink()
+        write(
+            self.root,
+            "concepts/bad_schema.md",
+            node(
+                (
+                    "type: Concept\n"
+                    "x-okfkb-domain:\n"
+                    "  is_negated: not-a-bool\n"
+                    "  quantitative_specs:\n"
+                    "    - metric: ''\n"
+                    "      condition: 123\n"
+                ),
+                "# Bad Schema\n",
+            ),
+        )
+        rep_schema = validate_wiki(self.root)
+        self.assertFalse(rep_schema.ok)
+        self.assertTrue(any("is_negated must be a boolean" in e for e in rep_schema.errors))
+
+
 if __name__ == "__main__":
     unittest.main()

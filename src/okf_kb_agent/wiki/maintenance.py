@@ -15,6 +15,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from ._guardrail import (
+    SymbolProfile,
+    check_synonym_guardrail,
+    extract_symbol_profile_from_concept,
+    extract_symbol_profile_from_term,
+)
+from .domain_config import load_domain_config
+from .model import load_concept
 from .relations_rules import RelationRuleSet, load_relation_rules
 from .sqlite_backend import SQLiteSearchBackend
 from .suppression import (
@@ -320,14 +328,44 @@ def _collect_raw_sections(
     stubs = [(nk, dp, int(indeg)) for nk, dp, is_stub, indeg in nodes if int(is_stub) == 1]
     reals = [(nk, dp, int(indeg)) for nk, dp, is_stub, indeg in nodes if int(is_stub) == 0]
 
+    domain_cfg = load_domain_config(root)
+    guardrail_enabled = domain_cfg.chemical_guardrail_enabled
+    chem_vocab = domain_cfg.chemical_vocab
+
+    real_profiles: dict[str, SymbolProfile] = {}
+    if guardrail_enabled:
+        for nk, dp, _indeg in reals:
+            note_path = root / dp if dp else root / nk
+            if note_path.is_file():
+                try:
+                    real_profiles[nk] = extract_symbol_profile_from_concept(
+                        load_concept(note_path, root),
+                        vocab=chem_vocab,
+                    )
+                    continue
+                except Exception:
+                    pass
+            real_profiles[nk] = extract_symbol_profile_from_term(
+                Path(nk).stem, vocab=chem_vocab
+            )
+
     stub_merges: list[dict[str, Any]] = []
     for i, (nk_a, _dp_a, deg_a) in enumerate(stubs):
         stem_a = Path(nk_a).stem
+        prof_a = (
+            extract_symbol_profile_from_term(stem_a, vocab=chem_vocab)
+            if guardrail_enabled
+            else None
+        )
         for nk_b, _dp_b, deg_b in stubs[i + 1 :]:
             stem_b = Path(nk_b).stem
             match_kind, dist = _match_stub_stems(stem_a, stem_b)
             if match_kind is None:
                 continue
+            if guardrail_enabled and prof_a is not None:
+                prof_b = extract_symbol_profile_from_term(stem_b, vocab=chem_vocab)
+                if check_synonym_guardrail(prof_a, prof_b).decision != "ALLOW_MERGE":
+                    continue
             pair_sorted = sorted([(key_token(nk_a), deg_a), (key_token(nk_b), deg_b)])
             ev_payload = {
                 "kind": "stub_merge",
@@ -358,8 +396,20 @@ def _collect_raw_sections(
             reals_by_norm[norm].append((nk, indeg))
 
     for stub_nk, _stub_dp, stub_deg in stubs:
-        stub_norm = fold_norm(Path(stub_nk).stem)
+        stub_stem = Path(stub_nk).stem
+        stub_norm = fold_norm(stub_stem)
+        prof_stub = (
+            extract_symbol_profile_from_term(stub_stem, vocab=chem_vocab)
+            if guardrail_enabled
+            else None
+        )
         for real_nk, real_deg in reals_by_norm.get(stub_norm, ()):
+            if guardrail_enabled and prof_stub is not None:
+                prof_real = real_profiles.get(real_nk) or extract_symbol_profile_from_term(
+                    Path(real_nk).stem, vocab=chem_vocab
+                )
+                if check_synonym_guardrail(prof_stub, prof_real).decision != "ALLOW_MERGE":
+                    continue
             pair_sorted = sorted([(key_token(stub_nk), stub_deg), (key_token(real_nk), real_deg)])
             ev_payload = {
                 "kind": "stub_merge",

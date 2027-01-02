@@ -842,7 +842,36 @@ def _parser() -> argparse.ArgumentParser:
         "--status", choices=list(CORRECTION_STATUSES), default=None,
         help="filter --history by status",
     )
+    p_correct.add_argument(
+        "--propagate-reaudit", action="store_true",
+        help="flag dependent child notes with x-okfkb-needs-reaudit after apply",
+    )
+    p_correct.add_argument(
+        "--reaudit-hops", type=int, default=1,
+        help="reverse-link hop depth for --propagate-reaudit (default: 1, max: 3)",
+    )
     p_correct.add_argument("--json", action="store_true", help="output JSON result")
+
+    p_prop = sub.add_parser(
+        "propagate-reaudit",
+        help="flag dependent child notes with x-okfkb-needs-reaudit",
+    )
+    p_prop.add_argument("dir", help="wiki root directory")
+    p_prop.add_argument("notes", nargs="+", help="parent note paths relative to wiki root")
+    p_prop.add_argument("--reason", required=True, help="reason for re-audit")
+    p_prop.add_argument("--at", default=None, help="ISO date or timestamp (default: today UTC)")
+    p_prop.add_argument("--hops", type=int, default=1, help="reverse-link hop depth (1-3, default: 1)")
+    p_prop.add_argument("--dry-run", action="store_true", help="preview without writing")
+    p_prop.add_argument("--json", action="store_true", help="output JSON result")
+
+    p_clear = sub.add_parser(
+        "clear-reaudit",
+        help="clear x-okfkb-needs-reaudit entries from notes",
+    )
+    p_clear.add_argument("dir", help="wiki root directory")
+    p_clear.add_argument("notes", nargs="+", help="note paths relative to wiki root")
+    p_clear.add_argument("--parent", default=None, help="only remove entries matching this parent path")
+    p_clear.add_argument("--json", action="store_true", help="output JSON result")
 
     return parser
 

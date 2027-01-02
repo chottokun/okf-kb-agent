@@ -978,5 +978,73 @@ class SourceEntryMappingTests(unittest.TestCase):
             source_entry_from_mapping({"title": "no resource"})
 
 
+class DomainAndScopeTests(unittest.TestCase):
+    def test_x_okfkb_domain_roundtrip_and_yaml11_traps(self):
+        meta = {
+            "type": "Concept",
+            "title": "Fe-Si-B-Nb-Cu-Y-N-No alloy",
+            "x-okfkb-domain": {
+                "category": "Material",
+                "chemical_symbols": ["Fe", "Si", "B", "Nb", "Cu", "Y", "N", "No"],
+                "excluded_elements": ["Co"],
+                "is_negated": False,
+                "negated_conditions": [],
+                "quantitative_specs": [
+                    {"metric": "saturation_flux_density", "condition": ">= 1.2 T"},
+                    {"metric": "coercivity", "condition": "<= 0.5 T"},
+                    {"metric": "annealing_temp", "condition": "500-550 C"},
+                ],
+            },
+            "x-okfkb-needs-reaudit": [
+                {"parent": "concepts/base.md", "reason": "correction:typo", "at": "2027-01-02"},
+            ],
+        }
+        doc = dump_document(meta, "# Alloy\n")
+        parsed_meta, parsed_body = parse_frontmatter(doc)
+        self.assertEqual(validate_meta(parsed_meta), [])
+        self.assertEqual(parsed_meta["x-okfkb-domain"], meta["x-okfkb-domain"])
+        self.assertEqual(parsed_meta["x-okfkb-needs-reaudit"], meta["x-okfkb-needs-reaudit"])
+        self.assertEqual(parsed_body, "# Alloy\n")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            p = root / "concepts/alloy.md"
+            p.parent.mkdir(parents=True)
+            write_concept(p, parsed_meta, parsed_body)
+            concept = load_concept(p, root)
+            self.assertIsNotNone(concept.domain_spec)
+            assert concept.domain_spec is not None
+            self.assertEqual(concept.domain_spec.category, "Material")
+            self.assertIn("Y", concept.domain_spec.chemical_symbols)
+            self.assertIn("N", concept.domain_spec.chemical_symbols)
+            self.assertIn("No", concept.domain_spec.chemical_symbols)
+            self.assertEqual(concept.domain_spec.excluded_elements, ("Co",))
+            self.assertFalse(concept.domain_spec.is_negated)
+            self.assertTrue(concept.needs_reaudit)
+            self.assertEqual(len(concept.reaudit_records), 1)
+
+    def test_h2_heading_scopes_for_taxonomy_synergistic_gotchas(self):
+        self.assertEqual(scope_from_heading("Taxonomy & Synonyms"), "taxonomy")
+        self.assertEqual(scope_from_heading("Synergistic Combinations"), "synergistic")
+        self.assertEqual(scope_from_heading("実施例"), "synergistic")
+        self.assertEqual(scope_from_heading("Gotchas & Trade-offs"), "gotchas")
+        self.assertEqual(scope_from_heading("比較例とトレードオフ"), "gotchas")
+
+        body = (
+            "# Alloy\n\n"
+            "## Taxonomy & Synonyms\n"
+            "[base](base.md)\n\n"
+            "## Synergistic Combinations\n"
+            "[good](good.md)\n\n"
+            "## Gotchas & Trade-offs\n"
+            "[bad](bad.md)\n"
+        )
+        links = extract_links(body, "concepts/alloy.md")
+        scope_by_target = {lnk.target: lnk.section_scope for lnk in links}
+        self.assertEqual(scope_by_target["base.md"], "taxonomy")
+        self.assertEqual(scope_by_target["good.md"], "synergistic")
+        self.assertEqual(scope_by_target["bad.md"], "gotchas")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -32,6 +32,7 @@ __all__ = [
     "TRANSPARENT_HEADINGS",
     "WEB_SOURCE_KINDS",
     "Concept",
+    "DomainSpec",
     "Link",
     "Section",
     "coerce_source_entry",
@@ -128,11 +129,69 @@ _SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 # which the link appears (not merely to the target node type).
 _SCOPE_HEADING_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("gotchas", ("gotcha", "anti-pitfall", "antipattern", "pitfall",
-                 "落とし穴", "失敗", "アンチパターン")),
-    ("synergistic", ("synerg", "combination", "相乗", "組み合わせ")),
+                 "trade-off", "tradeoff", "comparative",
+                 "落とし穴", "失敗", "アンチパターン", "トレードオフ", "比較例")),
+    ("synergistic", ("synerg", "combination", "working example",
+                     "相乗", "組み合わせ", "実施例")),
     ("workflow", ("workflow", "implementation", "procedure", "手順", "実装")),
-    ("taxonomy", ("taxonomy", "classification", "definition", "分類", "定義")),
+    ("taxonomy", ("taxonomy", "classification", "definition", "synonym",
+                  "分類", "定義", "同義語")),
 )
+
+
+@dataclass(frozen=True)
+class DomainSpec:
+    """Structured domain metadata loaded from ``x-okfkb-domain``."""
+
+    category: str = ""
+    chemical_symbols: tuple[str, ...] = ()
+    excluded_elements: tuple[str, ...] = ()
+    is_negated: bool = False
+    negated_conditions: tuple[str, ...] = ()
+    quantitative_specs: tuple[dict[str, str], ...] = ()
+    raw: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_mapping(cls, mapping: Mapping[str, Any]) -> "DomainSpec":
+        """Build a :class:`DomainSpec` from a parsed ``x-okfkb-domain`` mapping."""
+        raw_cat = mapping.get("category")
+        category = raw_cat.strip() if isinstance(raw_cat, str) else ""
+
+        def _str_tuple(key: str) -> tuple[str, ...]:
+            val = mapping.get(key)
+            if not isinstance(val, list):
+                return ()
+            return tuple(
+                item.strip() for item in val
+                if isinstance(item, str) and item.strip()
+            )
+
+        is_negated = mapping.get("is_negated") is True
+
+        specs: list[dict[str, str]] = []
+        raw_specs = mapping.get("quantitative_specs")
+        if isinstance(raw_specs, list):
+            for entry in raw_specs:
+                if isinstance(entry, Mapping):
+                    metric = entry.get("metric")
+                    condition = entry.get("condition")
+                    if isinstance(metric, str) and isinstance(condition, str):
+                        item_dict = {
+                            k: str(v) for k, v in entry.items()
+                        }
+                        item_dict["metric"] = metric.strip()
+                        item_dict["condition"] = condition.strip()
+                        specs.append(item_dict)
+
+        return cls(
+            category=category,
+            chemical_symbols=_str_tuple("chemical_symbols"),
+            excluded_elements=_str_tuple("excluded_elements"),
+            is_negated=is_negated,
+            negated_conditions=_str_tuple("negated_conditions"),
+            quantitative_specs=tuple(specs),
+            raw=dict(mapping),
+        )
 
 
 @dataclass
@@ -298,6 +357,31 @@ class Concept:
     def verified_at(self) -> str | None:
         value = self.meta.get("verified_at")
         return value if isinstance(value, str) and value else None
+
+    @property
+    def domain_spec(self) -> DomainSpec | None:
+        """Return structured ``x-okfkb-domain`` metadata if present."""
+        value = self.meta.get("x-okfkb-domain")
+        if not isinstance(value, Mapping):
+            return None
+        return DomainSpec.from_mapping(value)
+
+    @property
+    def reaudit_records(self) -> list[dict[str, Any]]:
+        """Return normalized ``x-okfkb-needs-reaudit`` entries."""
+        value = self.meta.get("x-okfkb-needs-reaudit")
+        if isinstance(value, list):
+            return [dict(item) for item in value if isinstance(item, Mapping)]
+        if value is True:
+            return [{"parent": "", "reason": "flagged", "at": ""}]
+        if value is None and self.meta.get("needs_reaudit") is True:
+            return [{"parent": "", "reason": "flagged", "at": ""}]
+        return []
+
+    @property
+    def needs_reaudit(self) -> bool:
+        """Return True when this concept carries a pending re-audit flag."""
+        return bool(self.reaudit_records)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -653,7 +737,66 @@ def validate_meta(meta: dict[str, Any]) -> list[str]:
 
     _validate_event_at_field(meta.get("event_at"), "event_at", errors)
     _validate_relations_field(meta.get("relations"), errors)
+    _validate_domain_field(meta.get("x-okfkb-domain"), errors)
+    _validate_needs_reaudit_field(meta.get("x-okfkb-needs-reaudit"), errors)
     return errors
+
+
+def _validate_domain_field(value: Any, errors: list[str]) -> None:
+    if value is None:
+        return
+    if not isinstance(value, Mapping):
+        errors.append("x-okfkb-domain must be a mapping")
+        return
+    category = value.get("category")
+    if category is not None and not isinstance(category, str):
+        errors.append("x-okfkb-domain.category must be a string")
+    for list_key in ("chemical_symbols", "excluded_elements", "negated_conditions"):
+        raw_list = value.get(list_key)
+        if raw_list is not None:
+            if (
+                not isinstance(raw_list, list)
+                or not all(isinstance(item, str) and item.strip() for item in raw_list)
+            ):
+                errors.append(
+                    f"x-okfkb-domain.{list_key} must be a list of non-empty strings"
+                )
+    is_negated = value.get("is_negated")
+    if is_negated is not None and not isinstance(is_negated, bool):
+        errors.append("x-okfkb-domain.is_negated must be a boolean")
+    specs = value.get("quantitative_specs")
+    if specs is not None:
+        if not isinstance(specs, list):
+            errors.append("x-okfkb-domain.quantitative_specs must be a list of mappings")
+        else:
+            for idx, entry in enumerate(specs):
+                prefix = f"x-okfkb-domain.quantitative_specs[{idx}]"
+                if not isinstance(entry, Mapping):
+                    errors.append(f"{prefix} must be a mapping")
+                    continue
+                metric = entry.get("metric")
+                if not isinstance(metric, str) or not metric.strip():
+                    errors.append(f"{prefix}.metric must be a non-empty string")
+                condition = entry.get("condition")
+                if not isinstance(condition, str) or not condition.strip():
+                    errors.append(f"{prefix}.condition must be a non-empty string")
+
+
+def _validate_needs_reaudit_field(value: Any, errors: list[str]) -> None:
+    if value is None or isinstance(value, bool):
+        return
+    if not isinstance(value, list):
+        errors.append("x-okfkb-needs-reaudit must be a boolean or list of mappings")
+        return
+    for idx, entry in enumerate(value):
+        prefix = f"x-okfkb-needs-reaudit[{idx}]"
+        if not isinstance(entry, Mapping):
+            errors.append(f"{prefix} must be a mapping")
+            continue
+        for str_key in ("parent", "reason", "at"):
+            if str_key in entry and entry[str_key] is not None:
+                if not isinstance(entry[str_key], str):
+                    errors.append(f"{prefix}.{str_key} must be a string")
 
 
 def extract_links(body: str, source_rel: str) -> list[Link]:

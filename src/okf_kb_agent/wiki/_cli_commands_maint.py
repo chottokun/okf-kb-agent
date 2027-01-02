@@ -272,6 +272,8 @@ def _cmd_correct(args: argparse.Namespace) -> int:
             maint_db=getattr(args, "maint_db", None),
             commit=bool(getattr(args, "commit", False)),
             actor=getattr(args, "actor", "operator") or "operator",
+            propagate_reaudit=bool(getattr(args, "propagate_reaudit", False)),
+            reaudit_hops=int(getattr(args, "reaudit_hops", 1)),
         )
     except CorrectionError as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -287,8 +289,48 @@ def _cmd_correct(args: argparse.Namespace) -> int:
     return 1
 
 
+def _cmd_propagate_reaudit(args: argparse.Namespace) -> int:
+    from .stamp import propagate_needs_reaudit
+
+    result = propagate_needs_reaudit(
+        args.dir,
+        args.notes,
+        reason=args.reason,
+        at=args.at,
+        hops=int(args.hops),
+        dry_run=bool(args.dry_run),
+    )
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        verb = "would flag" if result["dry_run"] else "flagged"
+        print(f"propagate-reaudit: {verb} {len(result['flagged'])} note(s), unchanged={len(result['unchanged'])}")
+        for rel in result["flagged"]:
+            print(f"  {verb}: {rel}")
+    return 0
+
+
+def _cmd_clear_reaudit(args: argparse.Namespace) -> int:
+    from .stamp import clear_needs_reaudit
+
+    result = clear_needs_reaudit(
+        args.dir,
+        args.notes,
+        parent=args.parent,
+    )
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        print(f"clear-reaudit: changed={len(result['changed'])} unchanged={len(result['unchanged'])}")
+        for rel in result["changed"]:
+            print(f"  cleared: {rel}")
+    return 0
+
+
 MAINT_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "suppress": _cmd_suppress,
     "correct": _cmd_correct,
     "maint-report": _cmd_maint_report,
+    "propagate-reaudit": _cmd_propagate_reaudit,
+    "clear-reaudit": _cmd_clear_reaudit,
 }
